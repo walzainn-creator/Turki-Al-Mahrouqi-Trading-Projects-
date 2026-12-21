@@ -447,6 +447,21 @@ hr.s{border:0;border-top:1px solid var(--line);margin:14px 0}
 .phw .cc{display:flex;align-items:center;gap:4px;padding:0 12px;border:1px solid var(--line);border-inline-end:0;border-radius:13px 0 0 13px;background:rgba(212,175,55,.12);color:var(--gold2);font-weight:800;white-space:nowrap}
 .phw .inp{border-radius:0 13px 13px 0;text-align:left;letter-spacing:1px}
 
+.pulse{animation:pulse 1.8s ease-in-out infinite}
+@keyframes pulse{0%,100%{box-shadow:0 0 0 0 rgba(243,220,138,.55),0 8px 22px rgba(212,175,55,.25)}50%{box-shadow:0 0 0 10px rgba(243,220,138,0),0 8px 22px rgba(212,175,55,.45);filter:brightness(1.12)}}
+.fab.pulse{animation:pulse 1.8s ease-in-out infinite}
+
+.erow{display:grid;grid-template-columns:1fr 66px 66px 74px;gap:6px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line);font-size:13px}
+.erow .en{font-weight:700;line-height:1.3}
+.erow .en small{display:block;color:var(--dim);font-size:10.5px;font-weight:600}
+.erow .inp{padding:7px 4px;text-align:center;font-size:13px;border-radius:10px}
+.erow b{text-align:left;font-size:13px}
+.erow.eh{font-size:11px;color:var(--mut);font-weight:700}
+.erow.eh span:last-child{text-align:left}
+.erow.es{font-weight:800;color:var(--mut)}
+.erow.et{font-weight:900;color:var(--gold2);border-bottom:0;font-size:14.5px}
+.erow.et b{font-size:15px}
+
 </style>
 </head>
 <body>
@@ -546,8 +561,8 @@ function dbOpen() {
 function idb(store, mode, fn) {
   return new Promise((res, rej) => { const tx = _db.transaction(store, mode); const st = tx.objectStore(store); const q = fn(st); tx.oncomplete = () => res(q && q.result); tx.onerror = () => rej(tx.error); tx.onabort = () => rej(tx.error); });
 }
-const COLS = ['settings', 'projects', 'buildings', 'registries', 'trash', 'log'];
-const S = { settings: {}, projects: [], buildings: [], registries: [], trash: [], log: [] };
+const COLS = ['settings', 'projects', 'buildings', 'registries', 'trash', 'log', 'office', 'estimates'];
+const S = { settings: {}, projects: [], buildings: [], registries: [], trash: [], log: [], office: [], estimates: [] };
 let saveQ = Promise.resolve();
 function save(...cols) {
   if (!cols.length) cols = COLS;
@@ -598,6 +613,7 @@ function defaultSettings() {
   return {
     company: 'مشاريع تركي المحروقي للتجارة', branch: 'فرع أدم', phone: '+968 92855592', cr: '', email: '', address: 'أدم – سلطنة عمان',
     manager: '', reportTo: 'تركي المحروقي', greetName: '', pinHash: '', recovery: '',
+    officeCats: ['إيجار المكتب', 'كهرباء وماء المكتب', 'رواتب', 'وقود ومواصلات', 'صيانة سيارات ومعدات', 'قرطاسية وطباعة', 'اتصالات وإنترنت', 'ضيافة', 'رسوم حكومية', 'أخرى'],
     cats: DEF_CATS.slice(), expTypes: DEF_EXP_TYPES.slice(), docTypes: DEF_DOC_TYPES.slice(), wdocTypes: DEF_WDOC_TYPES.slice(),
     stmtC: 'تتقدم إدارة {company} – {branch} إلى السيد/ {owner} بخالص الشكر والتقدير على ثقته الكريمة، ونفيده بأن هذا البيان يوضح القيمة التعاقدية للمشروع والدفعات المستلمة حتى تاريخه والمبالغ المتبقية حسب مراحل الإنجاز المتفق عليها. نأمل مراجعة البيان، وفي حال وجود أي ملاحظة يرجى التواصل مع إدارة الشركة خلال سبعة أيام من تاريخه، وإلا اعتُبر البيان صحيحاً ومعتمداً.',
     stmtR: 'تتقدم إدارة {company} – {branch} إلى السيد/ {owner} مالك {building} ببيان تصفية الحساب لشهر {month}، والموضح فيه لكل شقة وغرفة ومحل: الإيجار والماء والكهرباء والإنترنت وبنود الصيانة إن وجدت، ومجموع كل وحدة وحالة الدفع، والمجموع الكلي والمتبقي. ونأمل مراجعته والتواصل معنا في حال وجود أي ملاحظة.',
@@ -632,6 +648,9 @@ function confirmDlg(title, msg, okText = 'تأكيد', danger = false) {
     document.body.appendChild(d);
     d.addEventListener('click', e => { if (e.target.closest('[data-ok]')) { d.remove(); res(true); } else if (e.target.closest('[data-no]') || e.target === d) { d.remove(); res(false); } });
   });
+}
+function alertDlg(title, msg, okText = 'فهمت') {
+  return new Promise(res => { const d = document.createElement('div'); d.className = 'dlg'; d.innerHTML = `<div class="box fade"><h4>${esc(title)}</h4><p>${esc(msg)}</p><button class="btn pri block" data-ok>${esc(okText)}</button></div>`; document.body.appendChild(d); d.addEventListener('click', e => { if (e.target.closest('[data-ok]')) { d.remove(); res(true); } }); });
 }
 function promptDlg(title, label, val = '', type = 'text') {
   return new Promise(res => {
@@ -726,7 +745,7 @@ function render() {
 }
 function renderNav() {
   let n = $('#bnav'); if (!n) { n = document.createElement('nav'); n.id = 'bnav'; document.body.appendChild(n); }
-  const root = ROOTS.includes(R.name) ? R.name : ({ cProject: 'cList', rBuilding: 'rList', dRegistry: 'dList', dWorker: 'dList', alerts: 'dList' }[R.name] || '');
+  const root = ROOTS.includes(R.name) ? R.name : ({ cProject: 'cList', estimator: 'cList', expenses: 'reports', rBuilding: 'rList', dRegistry: 'dList', dWorker: 'dList', alerts: 'dList' }[R.name] || '');
   const al = typeof activeAlerts === 'function' ? activeAlerts().length : 0;
   const it = [['hub', 'الرئيسية', NAV_IC.hub], ['cList', 'المقاولات', NAV_IC.c], ['rList', 'العقارات', NAV_IC.r], ['dList', 'الوثائق', NAV_IC.d], ['reports', 'التقارير', NAV_IC.rep]];
   n.innerHTML = it.map(([k, t, ic]) => `<button class="${root === k ? 'on' : ''}" onclick="navRoot('${k}')">${ic}${k === 'dList' && al ? `<span class="nb">${al}</span>` : ''}<span>${t}</span></button>`).join('');
@@ -968,6 +987,8 @@ SCREENS.hub = () => {
     <div class="glass kpi" onclick="navRoot('rList')" style="cursor:pointer"><div class="kh">${NAV_IC.r} العقارات – ${monthLabel(mk)} <span class="pill gold" style="margin-inline-start:auto">${S.buildings.length} بناية · ${sum(S.buildings, b => b.units.length)} وحدة</span></div><div class="kr"><div><small>إجمالي الحساب</small><b class="num">${fmtN(E.t)}</b></div><div><small>المدفوع</small><b class="num ok">${fmtN(E.p)}</b></div><div><small>المتبقي</small><b class="num warn">${fmtN(E.l)}</b></div></div></div>
     <div class="glass kpi" onclick="navRoot('dList')" style="cursor:pointer"><div class="kh">${NAV_IC.d} الوثائق الرسمية والعمال <span class="pill gold" style="margin-inline-start:auto">${S.registries.length} سجل · ${sum(S.registries, r => r.workers.length)} عامل</span></div><div class="kr"><div><small>سارية</small><b class="ok">${D.ok}</b></div><div><small>تنتهي قريباً</small><b class="warn">${D.soon}</b></div><div><small>الشهر الأخير/منتهية</small><b class="bad">${D.bad}</b></div></div></div>
   </div>
+  ${overBudget().length ? `<div class="alert main" style="margin-top:12px;cursor:pointer" onclick="go('cProject',{id:'${overBudget()[0].id}'})"><div class="ai ring">⚠</div><div class="sp"><div style="font-weight:800">يجب مراجعة سعر العقد</div><div class="small mut">مصروفات ${overBudget().map(p => esc(p.owner)).join('، ')} تجاوزت قيمة العقد</div></div>${I.chev}</div>` : ''}
+  <button class="btn gold block pulse" onclick="expenseWizard()" style="margin-top:14px;padding:15px">${I.plus} ${esc(S.settings.greetName || 'تركي')}، هنا سجّل مصروفاتك</button>
   <div class="sec-t">إجراءات سريعة</div>
   <div class="three"><button class="btn ghost sm" onclick="projectForm()">${I.plus} مشروع</button><button class="btn ghost sm" onclick="navRoot('rList')">${I.cash} الإيجارات</button><button class="btn ghost sm" onclick="navRoot('dList')">${I.doc} وثيقة</button></div>
   <div class="sec-t">آخر العمليات</div>
@@ -984,6 +1005,10 @@ SCREENS.reports = () => {
   <div class="list">${row(I.pdf, 'الملخص الشهري PDF (صفحة واحدة)', 'اختر الشهر – مقاولات وعقارات ووثائق باختصار', 'monthlySheet()')}</div>
   <div class="sec-t">التقرير الشامل</div>
   <div class="list">${row(I.pdf, 'PDF شامل لكل المشاريع (داخلي)', 'ملخص عام + حسابات كل مشروع + كل بناية + الوثائق', 'exportAllPDF()')}${row(I.xls, 'Excel شامل لكل المشاريع', 'كل الأقسام مقسمة تحت عناوينها', 'exportAllXLS()')}</div>
+  <div class="sec-t">المصروفات وحسابات المكتب</div>
+  <button class="btn gold block pulse" onclick="expenseWizard()" style="padding:16px;font-size:16px;margin-bottom:8px">${I.plus} ${esc(S.settings.greetName || 'تركي')}، هنا سجّل مصروفاتك</button>
+  ${(() => { const o = officeNet(); return `<div class="glass kpi" style="margin-bottom:8px"><div class="kh">صافي حساب المكتب</div><div class="kr"><div><small>المستلم من المشاريع</small><b class="num ok">${fmtN(o.rec)}</b></div><div><small>مشتريات المشاريع + مصروفات المكتب</small><b class="num bad">${fmtN(o.pur + o.off)}</b></div><div><small>صافي النقد</small><b class="num ${o.net >= 0 ? 'ok' : 'bad'}">${fmtN(o.net)}</b></div></div><div class="small mut center" style="margin-top:8px">الربح المتوقع بعد اكتمال كل العقود: <b class="${o.profit >= 0 ? 'ok' : 'bad'}">${moneyT(o.profit)}</b></div></div>`; })()}
+  <div class="list">${row(I.cart, 'سجل المصروفات', 'ماذا صُرف، بكم، لمن، ومتى – المكتب والمشاريع', "go('expenses')")}${row(I.cash, 'حاسبة تكلفة المشروع', 'أسئلة لكل تفصيل: الكميات، التكلفة، الربح والخسارة', "go('estimator')")}</div>
   <div class="sec-t">المقاولات</div>
   <div class="list">${row(I.xls, 'Excel مشاريع المقاولات', `${S.projects.length} مشروع – ملخص + دفعات + مشتريات`, "S.projects.length?exportCAllXLS():toast('لا توجد مشاريع',true)")}${row(I.user, 'PDF بيانات الملاك – الدفعات', 'بيان دفعات لكل صاحب مشروع (بدون مصروفات)', "S.projects.length?printDocs(S.projects.map(projectOwnerDoc),'بيانات دفعات الملاك'):toast('لا توجد مشاريع',true)")}${row(I.lock, 'PDF حسابات المكتب – كل المشاريع', 'داخلي: الدفعات والمشتريات والربح', "S.projects.length?printDocs(S.projects.map(projectOfficeDoc),'حسابات المكتب - المقاولات'):toast('لا توجد مشاريع',true)")}</div>
   <div class="sec-t">العقارات – ${monthLabel(mk)}</div>
@@ -1011,7 +1036,7 @@ SCREENS.settings = () => {
   </div>
   <div class="sec-t">القوائم الجاهزة (لتجنب الأخطاء الإملائية)</div>
   <div class="list">
-    ${[['cats', 'أصناف المشتريات – المقاولات'], ['expTypes', 'أنواع الصيانة والإنترنت – العقارات'], ['docTypes', 'أنواع وثائق السجلات'], ['wdocTypes', 'أنواع وثائق العمال']].map(([k, t]) => `<div class="glass item" onclick="editList('${k}','${t}')"><div class="av">${I.edit}</div><div class="sp"><div class="t">${t}</div><div class="s">${s[k].length} عنصر</div></div>${I.chev}</div>`).join('')}
+    ${[['cats', 'أصناف المشتريات – المقاولات'], ['officeCats', 'أصناف مصروفات المكتب'], ['expTypes', 'أنواع الصيانة والإنترنت – العقارات'], ['docTypes', 'أنواع وثائق السجلات'], ['wdocTypes', 'أنواع وثائق العمال']].map(([k, t]) => `<div class="glass item" onclick="editList('${k}','${t}')"><div class="av">${I.edit}</div><div class="sp"><div class="t">${t}</div><div class="s">${s[k].length} عنصر</div></div>${I.chev}</div>`).join('')}
   </div>
   <div class="sec-t">التنبيهات والمنبّه</div>
   <div class="glass" style="padding:14px">
@@ -1061,9 +1086,9 @@ async function importJSON(inp) {
     const j = JSON.parse(await f.text()); const d = j.data || j;
     if (!d || !Array.isArray(d.projects) || !Array.isArray(d.buildings)) throw 0;
     const n = { p: 0, b: 0, r: 0 };
-    const merge = (col, arr, key) => { (arr || []).forEach(x => { const i = S[col].findIndex(y => y.id === x.id); if (i < 0) { S[col].push(x); n[key]++; } else if ((x.updated || 0) > (S[col][i].updated || 0)) { S[col][i] = x; n[key]++; } }); };
+    const merge = (col, arr, key) => { S[col] = S[col] || []; (arr || []).forEach(x => { const i = S[col].findIndex(y => y.id === x.id); if (i < 0) { S[col].push(x); n[key]++; } else if ((x.updated || 0) > (S[col][i].updated || 0)) { S[col][i] = x; n[key]++; } }); };
     if (!(await confirmDlg('استيراد نسخة', `سيتم دمج النسخة مع البيانات الحالية.\nالسجلات الأحدث فقط تُحدَّث، ولا يُحذف شيء.`))) return;
-    merge('projects', d.projects, 'p'); merge('buildings', d.buildings, 'b'); merge('registries', d.registries, 'r');
+    merge('projects', d.projects, 'p'); merge('buildings', d.buildings, 'b'); merge('registries', d.registries, 'r'); merge('office', d.office, 'p'); merge('estimates', d.estimates, 'p');
     await save(); toast(`تم الاستيراد: ${n.p} مشروع، ${n.b} بناية، ${n.r} سجل`); render();
   } catch (e) { toast('الملف غير صالح أو تالف', true); }
 }
@@ -1089,7 +1114,7 @@ async function boot() {
   const had = await loadAll();
   try { const n = (S.settings && S.settings.greetName) || ''; const el = $('#swName'); if (el) el.textContent = n ? `يا ${n}` : 'يا الغالي'; } catch (e) { }
   S.settings = Object.assign(defaultSettings(), S.settings || {});
-  ['cats', 'expTypes', 'docTypes', 'wdocTypes'].forEach(k => { if (!Array.isArray(S.settings[k]) || !S.settings[k].length) S.settings[k] = defaultSettings()[k]; });
+  ['cats', 'officeCats', 'expTypes', 'docTypes', 'wdocTypes'].forEach(k => { if (!Array.isArray(S.settings[k]) || !S.settings[k].length) S.settings[k] = defaultSettings()[k]; });
   if (!S.settings.seeded) { seedData(); await save(); }
   let mig = false; S.projects.forEach(p => { if (!p.code) { p.code = nextCode('P', 'pseq'); mig = true; } }); S.buildings.forEach(b => { if (!b.code) { b.code = nextCode('B', 'bseq'); mig = true; } }); if (mig) await save();
   if (!Array.isArray(S.log)) S.log = [];
@@ -1125,6 +1150,7 @@ SCREENS.cList = () => {
   const list = ps.filter(p => (cFilter === 'all' || p.status === cFilter) && (!q || `${p.owner} ${p.location} ${p.permitNo} ${p.phone}`.toLowerCase().includes(q))).sort((a, b) => (b.updated || 0) - (a.updated || 0));
   return `${topBar('مشاريع المقاولات', `${ps.length} مشروع`, `<button class="ibtn" onclick="exportCAllXLS()">${I.xls}</button>`)}
   <div class="glass kpi" style="margin:10px 0"><div class="kr"><div><small>قيمة العقود</small><b class="num">${fmtN(t.contract)}</b></div><div><small>المستلم</small><b class="num ok">${fmtN(t.received)}</b></div><div><small>المتبقي</small><b class="num warn">${fmtN(t.contract - t.received)}</b></div></div><div class="small mut center" style="margin-top:8px">المشتريات والمصروفات ${fmtN(t.purchases)} · صافي النقد ${fmtN(t.received - t.purchases)} ${CUR}</div></div>
+  <div class="two"><button class="btn gold pulse" onclick="expenseWizard()">${I.cart} سجّل مصروف</button><button class="btn ghost" onclick="go('estimator')">${I.cash} حاسبة التكلفة</button></div>
   <div class="glass search">${I.search}<input placeholder="بحث باسم المالك أو الموقع أو رقم الإباحة" value="${esc(cQuery)}" oninput="cQuery=this.value;clearTimeout(window._cq);window._cq=setTimeout(()=>{render();const i=$('.search input');i.focus();i.setSelectionRange(i.value.length,i.value.length)},350)"></div>
   <div class="chips">${[['all', 'الكل'], ...Object.entries(P_STATUS).map(([k, v]) => [k, v[0]])].map(([k, v]) => `<div class="chip ${cFilter === k ? 'on' : ''}" onclick="cFilter='${k}';render()">${v}</div>`).join('')}</div>
   ${list.length ? `<div class="grid" style="margin-top:6px">${list.map(p => { const st = P_STATUS[p.status] || P_STATUS.run; const t = pTotals(p); return `<div class="glass pc" onclick="go('cProject',{id:'${p.id}'})"><div class="band"><span class="code">${esc(p.code || '')}</span><span class="pill ${st[1]}">${st[0]}</span></div><div class="body"><div class="mono">${esc(initials(p.owner))}</div><div class="nm">${esc(p.owner)}</div><div class="lc">${I.pin}${esc(p.location || '—')}</div></div><div class="bar"><i style="width:${Math.round(t.ratio * 100)}%"></i></div></div>`; }).join('')}</div>`
@@ -1133,14 +1159,15 @@ SCREENS.cList = () => {
 };
 
 /* ---------- Project form ---------- */
-function projectForm(id) {
+function projectForm(id, pre) {
   const p = id ? JSON.parse(JSON.stringify(findP(id))) : { id: uid(), owner: '', location: '', phone: '', civilId: '', permitNo: '', plotNo: '', area: 0, pricePerM: 0, total: 0, durVal: '', durUnit: 'm', start: todayISO(), status: 'run', ownerItems: DEF_OWNER_ITEMS.slice(), notes: '', stages: DEF_STAGES.map(n => ({ id: uid(), name: n, amount: 0, receipts: [] })), purchases: [], created: todayISO() };
+  if (!id && pre) Object.assign(p, pre);
   const names = datalist('dlOwners', S.projects.map(x => x.owner)), locs = datalist('dlLocs', S.projects.map(x => x.location).concat(S.buildings.map(b => b.location)));
   const stRow = (s, i) => `<div class="stg-ed" data-sid="${s.id}"><span class="dim small center">${i + 1}</span><input class="inp" data-n value="${esc(s.name)}" spellcheck="true"><input class="inp" data-a data-money="1" inputmode="decimal" value="${s.amount ? fmtN(s.amount).replace(/,/g, '') : ''}" placeholder="المبلغ"><button class="x" data-del>✕</button></div>`;
   openSheet(`<h3>${HUB_IC.c.replace('<svg', '<svg width="26" height="26"')} ${id ? 'تعديل المشروع' : 'مشروع جديد'}</h3>
   <div id="pf">${names}${locs}
   <div class="sec-t" style="margin-top:0">1 · صاحب المشروع</div>
-  ${field('اسم صاحب المشروع', 'owner', p.owner, { req: 1, list: 'dlOwners', ph: 'مثال: سالم بن علي الهنائي' })}
+  ${p.estCost ? `<div class="alert inprog" style="margin-bottom:10px"><div class="sp small">مأخوذ من حاسبة التكلفة – التكلفة المقدّرة ${moneyT(p.estCost)}</div></div>` : ''}${field('اسم صاحب المشروع', 'owner', p.owner, { req: 1, list: 'dlOwners', ph: 'مثال: سالم بن علي الهنائي' })}
   ${field('موقع المشروع', 'location', p.location, { req: 1, list: 'dlLocs', ph: 'مثال: أدم – حارة العين' })}
   <div class="two">${field('رقم الهاتف (اختياري)', 'phone', p.phone, { type: 'tel' })}${field('الرقم المدني (اختياري)', 'civilId', p.civilId, { mode: 'numeric' })}</div>
   <div class="two">${field('رقم إباحة البناء', 'permitNo', p.permitNo, { ph: 'يحدده صاحب الحساب' })}${field('رقم القطعة (اختياري)', 'plotNo', p.plotNo)}</div>
@@ -1243,10 +1270,12 @@ SCREENS.cProject = ({ id, tab = 'pay' }) => {
   return `${topBar(esc(p.owner), `${I.pin.replace('<svg', '<svg width="12" height="12"')} ${esc(p.location)}`, `<button class="ibtn" onclick="projectForm('${p.id}')">${I.edit}</button>`)}
   <div class="glass phead"><div class="mono-lg">${esc(initials(p.owner))}</div><div class="sp"><span class="pill gold" style="direction:ltr">${esc(p.code || '')}</span> <span class="pill ${st[1]}">${st[0]}</span>${dleft !== null && p.status !== 'done' ? ` <span class="pill ${dleft < 0 ? 'bad' : dleft < 30 ? 'warn' : ''}">${dleft < 0 ? `متأخر ${-dleft} يوم` : `باقي ${dleft} يوم`}</span>` : ''}<div class="small mut" style="margin-top:6px">نسبة السداد ${Math.round(t.ratio * 100)}%</div><div class="prog"><i style="width:${t.ratio * 100}%"></i></div></div></div>
   <div class="glass kpi" style="margin:10px 0"><div class="kr"><div><small>قيمة العقد</small><b class="num">${fmtN(t.contract)}</b></div><div><small>المستلم</small><b class="num ok">${fmtN(t.received)}</b></div><div><small>المتبقي عند الاستلام</small><b class="num warn">${fmtN(t.remaining)}</b></div></div><div class="small mut center" style="margin-top:8px">المشتريات والمصروفات ${fmtN(t.purchases)} · الربح التقديري ${fmtN(t.profit)} ${CUR}</div></div>
+  ${t.contract > 0 && t.purchases > t.contract ? `<div class="alert main" style="margin-bottom:10px"><div class="ai ring">⚠</div><div class="sp"><div style="font-weight:800">يجب مراجعة سعر العقد</div><div class="small">المصروفات ${moneyT(t.purchases)} تجاوزت قيمة العقد بـ ${moneyT(t.purchases - t.contract)}</div></div></div>` : ''}
+  <div class="glass kpi" style="margin-bottom:10px"><div class="kr"><div><small>${t.profit >= 0 ? 'صافي الربح المتوقع' : 'الخسارة المتوقعة'}</small><b class="num ${t.profit >= 0 ? 'ok' : 'bad'}">${fmtN(Math.abs(t.profit))}</b></div><div><small>نسبة الربح</small><b class="${t.profit >= 0 ? 'ok' : 'bad'}">${t.contract ? (t.profit / t.contract * 100).toFixed(1) : 0}%</b></div><div><small>${p.estCost ? 'التكلفة المقدّرة' : 'المصروف من العقد'}</small><b class="num">${p.estCost ? `${fmtN(p.estCost)}` : `${t.contract ? Math.round(t.purchases / t.contract * 100) : 0}%`}</b></div></div>${p.estCost ? `<div class="prog" style="margin-top:10px"><i style="width:${Math.min(100, t.purchases / p.estCost * 100)}%;${t.purchases > p.estCost ? 'background:var(--bad)' : ''}"></i></div><div class="small mut center" style="margin-top:6px">المصروف الفعلي ${fmtN(t.purchases)} من التكلفة المقدّرة (${Math.round(t.purchases / p.estCost * 100)}%)</div>` : ''}</div>
   <div class="two"><button class="btn gold" onclick="pdfOptions('${p.id}')">${I.pdf} بيانات PDF</button><button class="btn ghost" onclick="exportProjectXLS('${p.id}')">${I.xls} Excel</button></div>
   <div class="glass tabs">${[['pay', 'الدفعات'], ['buy', 'المشتريات'], ['info', 'البيانات']].map(([k, v]) => `<button class="tab ${tab === k ? 'on' : ''}" onclick="R.p.tab='${k}';render()">${v}</button>`).join('')}</div>
   ${body}
-  ${tab === 'buy' ? `<button class="btn pri fab" onclick="purchaseSheet('${p.id}')">${I.plus} تسجيل مشتريات</button>` : ''}`;
+  ${tab === 'buy' ? `<button class="btn pri fab pulse" onclick="expenseWizard('${p.id}')">${I.plus} تسجيل مصروف</button>` : ''}`;
 };
 
 async function delProject(id) {
@@ -1290,14 +1319,15 @@ function purchaseSheet(pid, xid, cat) {
   ${field('المبلغ (ر.ع)', 'amount', x.amount, { type: 'money', req: 1 })}
   <div class="two">${field('الكمية (اختياري)', 'qty', x.qty, { mode: 'decimal' })}${field('الوحدة (اختياري)', 'unit', x.unit, { ph: 'طن، حبة، رحلة…' })}</div>
   <div class="two">${field('المورد (اختياري)', 'supplier', x.supplier, { list: 'dlSup' })}${field('التاريخ', 'date', x.date, { type: 'date' })}</div>
-  ${field('ملاحظة (اختياري)', 'note', x.note)}
+  ${selectF('طريقة الدفع', 'method', ['نقداً', 'تحويل بنكي', 'شيك', 'آجل (دين)'], x.method || 'نقداً')}${field('ملاحظة (اختياري)', 'note', x.note)}${x.at ? `<div class="hint" style="margin:-4px 0 10px">🕒 سُجّل ${fmtTime(x.at)}</div>` : ''}
   <button class="btn pri block" id="svB">${I.save} حفظ</button>${xid ? `<button class="btn danger block" id="dlB" style="margin-top:8px">${I.trash} حذف العملية</button>` : ''}</div>`, sh => {
     $('#cg', sh).onclick = e => { const c = e.target.closest('[data-c]'); if (!c) return; $$('.cat', sh).forEach(z => z.classList.remove('on')); c.classList.add('on'); $('[name=cat]', sh).value = c.dataset.c; };
     $('#svB', sh).onclick = async () => {
       const v = formVals($('#bf', sh)); if (!(v.amount > 0)) return markErr(sh, 'amount', 'اكتب مبلغ الشراء');
       p.purchases = p.purchases || [];
+      const before = pTotals(p).purchases;
       if (xid) Object.assign(x, v); else { p.purchases.push({ id: uid(), ...v, at: Date.now() }); logAct(`شراء ${v.cat} بـ ${moneyT(v.amount)} – مشروع ${p.owner}`); }
-      p.updated = Date.now(); await save('projects'); closeSheet(); toast(`تم تسجيل ${v.cat} ✓`); render();
+      p.updated = Date.now(); await save('projects'); closeSheet(); toast(`تم تسجيل ${v.cat} ✓`); render(); checkBudget(p, before);
     };
     const d = $('#dlB', sh); if (d) d.onclick = async () => { if (!(await confirmDlg('حذف', 'حذف عملية الشراء هذه؟', 'حذف', true))) return; p.purchases = p.purchases.filter(y => y.id !== xid); p.updated = Date.now(); await save('projects'); closeSheet(); toast('تم الحذف'); render(); };
   });
@@ -1348,8 +1378,8 @@ function projectOwnerDoc(p) {
   ${receiptsTable(p)}
   ${unpaid.length ? `<div style="page-break-inside:avoid"><h5>الدفعات المتبقية</h5><table><tr><th>المرحلة</th><th>المبلغ المتبقي</th></tr>${unpaid.map(x => `<tr><td class="l">${esc(x.name)}</td><td>${fmtN(r3(x.amount - stPaid(x)))}</td></tr>`).join('')}<tr class="tot"><td>إجمالي المتبقي</td><td>${fmtN(sum(unpaid, x => x.amount - stPaid(x)))}</td></tr></table></div>` : ''}
   ${(p.ownerItems || []).length ? `<h5>بنود على المالك</h5><div class="box" style="font-size:12px">${p.ownerItems.map(x => `• ${esc(x)}`).join(' &nbsp;&nbsp; ')}</div>` : ''}
-  <div class="stmt"><b style="color:#5a1d1a">بيان من إدارة الشركة:</b><br>${fillStmt(s.stmtC, { company: s.company, branch: s.branch, owner: p.owner })}</div>
-  ${docSigs()}`;
+  <div style="break-inside:avoid;page-break-inside:avoid"><div class="stmt"><b style="color:#5a1d1a">بيان من إدارة الشركة:</b><br>${fillStmt(s.stmtC, { company: s.company, branch: s.branch, owner: p.owner })}</div>
+  ${docSigs()}</div>`;
 }
 /* Internal statement for the office: full accounts incl. purchases and profit */
 function projectOfficeDoc(p) {
@@ -1695,8 +1725,8 @@ function buildingDocHTML(b, mk, o = { det: true, vac: false }) {
   ${o.det && ex.length ? `<h5>تفاصيل الصيانة والإنترنت</h5><table><tr><th>م</th><th>التاريخ</th><th>الوحدة</th><th>النوع</th><th>البيان</th><th>المبلغ</th></tr>${ex.map((e, i) => { const u = b.units.find(x => x.id === e.unitId); return `<tr><td>${i + 1}</td><td>${fmtD(e.date)}</td><td>${esc(u ? u.label : '—')}</td><td>${esc(e.type)}</td><td class="l">${esc(e.note || '')}</td><td>${fmtN(e.amount)}</td></tr>`; }).join('')}<tr class="tot"><td colspan="5">الإجمالي</td><td>${fmtN(m.maint + m.internet)}</td></tr></table>` : ''}
   <h5>تصفية الحساب</h5>
   <table><tr><td class="l">إجمالي حساب الشهر (إيجار + ماء + كهرباء + إنترنت + صيانة)</td><td style="width:150px">${fmtN(m.total)}</td></tr><tr><td class="l">المبالغ المدفوعة</td><td class="yes">${fmtN(m.paid)}</td></tr><tr class="tot"><td class="l">المتبقي</td><td>${fmtN(m.left)} ${CUR}</td></tr></table>
-  <div class="stmt"><b style="color:#5a1d1a">بيان من إدارة المكتب:</b><br>${fillStmt(s.stmtR, { company: s.company, branch: s.branch, owner: b.owner, building: b.name, month: monthLabel(mk) })}</div>
-  ${docSigs('المحاسب')}`;
+  <div style="break-inside:avoid;page-break-inside:avoid"><div class="stmt"><b style="color:#5a1d1a">بيان من إدارة المكتب:</b><br>${fillStmt(s.stmtR, { company: s.company, branch: s.branch, owner: b.owner, building: b.name, month: monthLabel(mk) })}</div>
+  ${docSigs('المحاسب')}</div>`;
 }
 function buildingSheets(b, mk) {
   const m = bMonth(b, mk);
@@ -2015,10 +2045,9 @@ function exportAllXLS() {
   const sh = [cSummarySheet()];
   S.projects.forEach(p => { const [a, b, c] = projectSheets(p); const n = p.owner.slice(0, 14); a.name = `${n} بيانات`; b.name = `${n} دفعات`; c.name = `${n} مشتريات`; sh.push(a, b, c); });
   const mk = monthKey(); sh.push(rSummarySheet(mk)); S.buildings.forEach(b => sh.push(buildingSheets(b, mk), buildingYearSheet(b, mk.slice(0, 4))));
-  sh.push(...docsSheets());
+  sh.push(...docsSheets()); sh.push(expensesSheet());
   download(XL.book(sh), `التقرير الشامل - ${safeName(S.settings.company)} - ${todayISO()}.xlsx`); toast('تم تنزيل التقرير الشامل ✓');
 }
-
 /* ================= الملخص الشهري (صفحة واحدة) ================= */
 function monthlySheet() {
   const cur = monthKey(); const opts = []; for (let i = 0; i < 18; i++) { const k = shiftMonth(cur, -i); opts.push([k, monthLabel(k) + (i === 0 ? ' (الحالي)' : '')]); }
@@ -2074,9 +2103,254 @@ function exportAllPDF() {
   <h5>ثالثاً: الوثائق الرسمية</h5>
   <table><tr><th>السجل</th><th>عدد الوثائق</th><th>عدد العمال</th><th>تنبيهات نشطة</th></tr>${S.registries.map(r => `<tr><td class="l">${esc(r.name)}</td><td>${r.docs.length}</td><td>${r.workers.length}</td><td>${al.filter(a => a.reg.id === r.id).length}</td></tr>`).join('')}</table>
   ${al.length ? `<table><tr><th>الوثيقة</th><th>صاحبها</th><th>تاريخ الانتهاء</th><th>الأيام المتبقية</th></tr>${al.map(a => `<tr class="warnrow"><td class="l">${esc(a.d.type)}</td><td class="l">${esc(a.owner)}</td><td>${fmtD(a.d.expiry)}</td><td>${a.st.days}</td></tr>`).join('')}</table>` : ''}
+  ${(() => { const o = officeNet(); return `<h5>رابعاً: المصروفات وصافي حساب المكتب</h5><table><tr><td class="l">المستلم من المشاريع</td><td>${fmtN(o.rec)}</td></tr><tr><td class="l">مشتريات ومصروفات المشاريع</td><td>(${fmtN(o.pur)})</td></tr><tr><td class="l">مصروفات المكتب العامة</td><td>(${fmtN(o.off)})</td></tr><tr class="tot"><td class="l">صافي النقد</td><td>${fmtN(o.net)}</td></tr><tr><td class="l">الربح المتوقع بعد اكتمال العقود</td><td>${fmtN(o.profit)}</td></tr></table>`; })()}
   ${docSigs()}`;
   const docs = [cover, ...S.projects.map(projectOfficeDoc), ...S.buildings.map(b => buildingDocHTML(b, mk, { det: true, vac: true })), ...S.registries.map(registryDocHTML)];
   printDocs(docs, `التقرير الشامل - ${s.company} - ${todayISO()}`);
+}
+
+/* ================= EXPENSES (office + projects) ================= */
+const DEF_OFFICE_CATS = ['إيجار المكتب', 'كهرباء وماء المكتب', 'رواتب', 'وقود ومواصلات', 'صيانة سيارات ومعدات', 'قرطاسية وطباعة', 'اتصالات وإنترنت', 'ضيافة', 'رسوم حكومية', 'أخرى'];
+const PAY_M = ['نقداً', 'تحويل بنكي', 'شيك', 'آجل (دين)'];
+const fmtTime = t => { const d = new Date(t); return `${fmtD(iso(d))} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+function allExpenses() {
+  const out = [];
+  (S.office || []).forEach(e => out.push({ ...e, src: 'office', srcName: 'المكتب' }));
+  S.projects.forEach(p => (p.purchases || []).forEach(e => out.push({ ...e, src: 'project', pid: p.id, srcName: `${p.code || ''} ${p.owner}` })));
+  return out.sort((a, b) => (b.at || 0) - (a.at || 0) || (b.date || '').localeCompare(a.date || ''));
+}
+/* budget check: warn when a project's expenses pass its contract value */
+function checkBudget(p, before) {
+  const t = pTotals(p); if (!(t.contract > 0)) return;
+  if (t.purchases > t.contract && before <= t.contract) {
+    logAct(`⚠ مصروفات ${p.owner} تجاوزت قيمة العقد`);
+    notify('تنبيه: يجب مراجعة سعر العقد', `مصروفات مشروع ${p.owner} (${fmtN(t.purchases)}) تجاوزت قيمة العقد (${fmtN(t.contract)})`);
+    playAlarm(2);
+    setTimeout(() => alertDlg('⚠ يجب مراجعة سعر العقد', `مصروفات مشروع ${p.owner} وصلت ${moneyT(t.purchases)}\nوهي أكبر من قيمة العقد ${moneyT(t.contract)}\nالخسارة الحالية: ${moneyT(t.purchases - t.contract)}\n\nراجع سعر العقد أو المصروفات.`), 300);
+  } else if (t.purchases >= t.contract * .9 && before < t.contract * .9) toast(`⚠ مصروفات ${p.owner} وصلت ${Math.round(t.purchases / t.contract * 100)}% من قيمة العقد`, true);
+  if (p.estCost && t.purchases > p.estCost && before <= p.estCost) toast(`تنبيه: مصروفات ${p.owner} تجاوزت التكلفة المقدّرة (${fmtN(p.estCost)})`, true);
+}
+const overBudget = () => S.projects.filter(p => { const t = pTotals(p); return t.contract > 0 && t.purchases > t.contract; });
+
+/* ---------- Expense recorder (one place for everything) ---------- */
+function expenseWizard(preDest) {
+  let dest = preDest || ''; let saved = [];
+  const draw = sh => {
+    const p = dest && dest !== 'office' ? findP(dest) : null;
+    const cats = dest === 'office' ? S.settings.officeCats : S.settings.cats;
+    $('#exw', sh).innerHTML = `
+      <div class="sec-t" style="margin-top:0">1 · المصروف على من؟</div>
+      <div class="chips" style="flex-wrap:wrap">${[['office', '🏢 المكتب العام'], ...S.projects.map(q => [q.id, `${q.code || ''} · ${q.owner}`])].map(([k, t]) => `<div class="chip ${dest === k ? 'on' : ''}" data-d="${k}">${esc(t)}</div>`).join('')}</div>
+      ${!dest ? '<div class="hint" style="margin-top:8px">اختر المكتب أو المشروع أولاً</div>' : `
+      ${p ? (() => { const t = pTotals(p); const pct = t.contract ? Math.round(t.purchases / t.contract * 100) : 0; return `<div class="glass" style="padding:10px 12px;margin:10px 0"><div class="row"><div class="sp small">مصروفات المشروع حتى الآن: <b class="num">${fmtN(t.purchases)}</b> من عقد <b class="num">${fmtN(t.contract)}</b></div><span class="pill ${pct >= 100 ? 'bad' : pct >= 90 ? 'warn' : 'ok'}">${pct}%</span></div><div class="prog"><i style="width:${Math.min(100, pct)}%;${pct >= 100 ? 'background:var(--bad)' : ''}"></i></div></div>`; })() : ''}
+      <div class="sec-t">2 · ماذا صُرف؟</div>
+      <input type="hidden" name="cat" value="${esc(cats[0])}">
+      <div class="catg" id="exc">${cats.map((c, i) => `<div class="cat ${i ? '' : 'on'}" data-c="${esc(c)}">${esc(c)}</div>`).join('')}</div>
+      <div class="sec-t">3 · بكم ولمن؟</div>
+      <div id="exf">
+      <div class="two">${field('المبلغ (ر.ع)', 'amount', '', { type: 'money', req: 1 })}${selectF('طريقة الدفع', 'method', PAY_M, 'نقداً')}</div>
+      <div class="two">${field('لمن دُفع (المورد/الشخص)', 'supplier', '', { list: 'dlSup2' })}${field('الكمية (اختياري)', 'qty', '', { mode: 'decimal', ph: 'مثال: 2 طن' })}</div>
+      ${datalist('dlSup2', allExpenses().map(e => e.supplier))}
+      ${field('البيان / التوضيح', 'note', '', { ph: 'مثال: حديد 16 ملم للقواعد' })}
+      <div class="hint" style="margin:-4px 0 10px">🕒 التاريخ والوقت يُحفظان تلقائياً لحظة التسجيل</div>
+      <button class="btn pri block" id="exSave">${I.save} حفظ المصروف</button></div>`}
+      ${saved.length ? `<div class="sec-t">سُجّل الآن (${saved.length})</div><div class="glass" style="padding:4px 12px">${saved.map(x => `<div class="log"><span class="li" style="background:var(--ok)"></span><div class="sp">${esc(x.cat)} – ${esc(x.dest)}${x.supplier ? ` – ${esc(x.supplier)}` : ''}</div><b class="num">${fmtN(x.amount)}</b></div>`).join('')}</div>` : ''}`;
+  };
+  openSheet(`<h3>${I.cart.replace('<svg', '<svg width="24" height="24"')} ${esc(S.settings.greetName || 'تركي')}، سجّل مصروفك</h3><div id="exw"></div>`, sh => {
+    draw(sh);
+    sh.addEventListener('click', async e => {
+      const d = e.target.closest('[data-d]'); if (d) { dest = d.dataset.d; draw(sh); return; }
+      const c = e.target.closest('#exc [data-c]'); if (c) { $$('#exc .cat', sh).forEach(z => z.classList.remove('on')); c.classList.add('on'); $('[name=cat]', sh).value = c.dataset.c; return; }
+      if (e.target.closest('#exSave')) {
+        const v = formVals($('#exf', sh)); v.cat = $('[name=cat]', sh).value;
+        if (!(v.amount > 0)) return markErr(sh, 'amount', 'اكتب المبلغ');
+        const now = Date.now(), rec = { id: uid(), cat: v.cat, amount: v.amount, method: v.method, supplier: v.supplier, qty: v.qty, unit: '', note: v.note, date: todayISO(), at: now };
+        if (dest === 'office') { S.office = S.office || []; S.office.push(rec); await save('office'); logAct(`مصروف مكتب: ${v.cat} ${moneyT(v.amount)}${v.supplier ? ' – ' + v.supplier : ''}`); saved.unshift({ ...rec, dest: 'المكتب' }); }
+        else {
+          const p = findP(dest); const before = pTotals(p).purchases; p.purchases = p.purchases || []; p.purchases.push(rec); p.updated = now; await save('projects');
+          logAct(`مصروف ${v.cat} ${moneyT(v.amount)} – مشروع ${p.owner}`); saved.unshift({ ...rec, dest: p.owner }); checkBudget(p, before);
+        }
+        toast('تم الحفظ ✓ – سجّل مصروفاً آخر أو أغلق'); draw(sh); const a = $('[name=amount]', sh); a && a.focus();
+        if (R.name !== 'hub') render();
+      }
+    });
+  });
+}
+
+/* ---------- Expenses ledger ---------- */
+let exFilter = 'all', exMonth = monthKey();
+SCREENS.expenses = () => {
+  const all = allExpenses().filter(e => (e.date || iso(new Date(e.at))).slice(0, 7) === exMonth);
+  const list = all.filter(e => exFilter === 'all' || (exFilter === 'office' ? e.src === 'office' : e.pid === exFilter));
+  const tot = sum(list, e => e.amount), off = sum(all.filter(e => e.src === 'office'), e => e.amount), prj = sum(all.filter(e => e.src === 'project'), e => e.amount);
+  const byCat = {}; list.forEach(e => byCat[e.cat] = r3((byCat[e.cat] || 0) + e.amount));
+  return `${topBar('سجل المصروفات', 'ماذا صُرف، بكم، لمن، ومتى', `<button class="ibtn" onclick="exportExpensesXLS()">${I.xls}</button>`)}
+  <button class="btn gold block pulse" onclick="expenseWizard()" style="padding:16px;font-size:16px">${I.plus} ${esc(S.settings.greetName || 'تركي')}، هنا سجّل مصروفاتك</button>
+  <div class="glass month"><button class="ibtn" onclick="exMonth=shiftMonth(exMonth,-1);render()">${I.back}</button><div class="lbl">${monthLabel(exMonth)}</div><button class="ibtn" onclick="exMonth=shiftMonth(exMonth,1);render()">${I.back.replace('M9 6l6 6-6 6', 'M15 6l-6 6 6 6')}</button></div>
+  <div class="glass kpi"><div class="kr"><div><small>مصروفات الشهر</small><b class="num">${fmtN(off + prj)}</b></div><div><small>على المشاريع</small><b class="num">${fmtN(prj)}</b></div><div><small>على المكتب</small><b class="num">${fmtN(off)}</b></div></div></div>
+  <div class="chips" style="margin-top:10px">${[['all', 'الكل'], ['office', 'المكتب'], ...S.projects.map(p => [p.id, `${p.code || ''} ${p.owner}`])].map(([k, t]) => `<div class="chip ${exFilter === k ? 'on' : ''}" onclick="exFilter='${k}';render()">${esc(t)}</div>`).join('')}</div>
+  ${Object.keys(byCat).length ? `<div class="glass tblw" style="margin-top:6px"><table class="t" style="min-width:0"><tr><th>الصنف</th><th>المبلغ</th><th>النسبة</th></tr>${Object.entries(byCat).sort((a, b) => b[1] - a[1]).map(([c, v]) => `<tr><td class="l">${esc(c)}</td><td class="num">${fmtN(v)}</td><td>${tot ? Math.round(v / tot * 100) : 0}%</td></tr>`).join('')}<tr class="tot"><td class="l">المجموع</td><td class="num">${fmtN(tot)}</td><td>100%</td></tr></table></div>` : ''}
+  <div class="sec-t">التفاصيل (${list.length})</div>
+  <div class="list">${list.length ? list.map(e => `<div class="glass item" onclick="${e.src === 'office' ? `officeExpSheet('${e.id}')` : `purchaseSheet('${e.pid}','${e.id}')`}"><div class="av">${e.src === 'office' ? '🏢' : I.cart}</div><div class="sp"><div class="t">${esc(e.cat)} <span class="small mut">· ${esc(e.srcName)}</span></div><div class="s">${e.at ? fmtTime(e.at) : fmtD(e.date)}${e.supplier ? ` · لـ ${esc(e.supplier)}` : ''}${e.method ? ` · ${esc(e.method)}` : ''}${e.note ? ` · ${esc(e.note)}` : ''}</div></div><div class="amt">${money(e.amount)}</div></div>`).join('') : '<div class="glass empty">لا توجد مصروفات في هذا الشهر</div>'}</div>
+  <button class="btn ghost block" style="margin-top:12px" onclick="printDocs([expensesDoc(exMonth)],'مصروفات ${monthLabel(exMonth)}')">${I.pdf} PDF مصروفات ${monthLabel(exMonth)} (داخلي)</button>`;
+};
+function officeExpSheet(id) {
+  const e = (S.office || []).find(x => x.id === id); if (!e) return;
+  openSheet(`<h3>🏢 مصروف المكتب</h3><div class="small mut" style="margin:-8px 0 12px">سُجّل ${e.at ? fmtTime(e.at) : fmtD(e.date)}</div><div id="oxf">
+  ${selectF('الصنف', 'cat', S.settings.officeCats.includes(e.cat) ? S.settings.officeCats : [e.cat, ...S.settings.officeCats], e.cat)}
+  <div class="two">${field('المبلغ', 'amount', e.amount, { type: 'money', req: 1 })}${selectF('طريقة الدفع', 'method', PAY_M, e.method || 'نقداً')}</div>
+  ${field('لمن دُفع', 'supplier', e.supplier)}${field('البيان', 'note', e.note)}
+  <button class="btn pri block" id="svO">${I.save} حفظ</button>
+  <div class="sec-t">نقل هذا المصروف إلى مشروع</div>
+  ${S.projects.length ? `${selectF('المشروع', 'mv', S.projects.map(p => [p.id, `${p.code || ''} · ${p.owner}`]), '')}${selectF('الصنف في المشروع', 'mvcat', S.settings.cats, S.settings.cats.includes(e.cat) ? e.cat : S.settings.cats[0])}<button class="btn ghost block" id="mvO">نقل إلى المشروع</button>` : '<div class="small mut">لا توجد مشاريع</div>'}
+  <button class="btn danger block" style="margin-top:12px" id="dlO">${I.trash} حذف</button></div>`, sh => {
+    $('#svO', sh).onclick = async () => { const v = formVals($('#oxf', sh)); if (!(v.amount > 0)) return markErr(sh, 'amount', 'اكتب المبلغ'); Object.assign(e, { cat: v.cat, amount: v.amount, method: v.method, supplier: v.supplier, note: v.note }); await save('office'); closeSheet(); toast('تم الحفظ ✓'); render(); };
+    const mv = $('#mvO', sh); if (mv) mv.onclick = async () => {
+      const p = findP($('[name=mv]', sh).value); if (!p) return; if (!(await confirmDlg('نقل المصروف', `نقل ${e.cat} (${moneyT(e.amount)}) من المكتب إلى مشروع ${p.owner}؟`))) return;
+      const before = pTotals(p).purchases; S.office = S.office.filter(x => x.id !== id); p.purchases = p.purchases || []; p.purchases.push({ ...e, cat: $('[name=mvcat]', sh).value }); p.updated = Date.now();
+      await save('office', 'projects'); logAct(`نقل مصروف ${moneyT(e.amount)} من المكتب إلى ${p.owner}`); closeSheet(); toast('تم النقل ✓'); checkBudget(p, before); render();
+    };
+    $('#dlO', sh).onclick = async () => { if (!(await confirmDlg('حذف', `حذف ${e.cat} (${moneyT(e.amount)})؟`, 'حذف', true))) return; S.office = S.office.filter(x => x.id !== id); await save('office'); logAct(`حذف مصروف مكتب ${moneyT(e.amount)}`); closeSheet(); render(); };
+  });
+}
+function expensesDoc(mk) {
+  const all = allExpenses().filter(e => (e.date || iso(new Date(e.at))).slice(0, 7) === mk).sort((a, b) => (a.at || 0) - (b.at || 0));
+  const groups = [['office', 'مصروفات المكتب العام'], ...S.projects.map(p => [p.id, `مشروع ${p.code || ''} – ${p.owner}`])].map(([k, t]) => ({ t, rows: all.filter(e => k === 'office' ? e.src === 'office' : e.pid === k) })).filter(g => g.rows.length);
+  let n = 0;
+  return `${docHeader(`بيان المصروفات – ${monthLabel(mk)}`)}
+  <div class="box" style="text-align:center;background:#fdecea;border-color:#e8b4ae;color:#8a1c14;font-weight:800">🔒 بيان داخلي للمكتب</div>
+  <div class="sumr c3"><div class="h"><small>إجمالي المصروفات</small><strong>${fmtN(sum(all, e => e.amount))}</strong></div><div><small>على المشاريع</small><strong>${fmtN(sum(all.filter(e => e.src === 'project'), e => e.amount))}</strong></div><div><small>على المكتب</small><strong>${fmtN(sum(all.filter(e => e.src === 'office'), e => e.amount))}</strong></div></div>
+  <table><tr><th>م</th><th>التاريخ والوقت</th><th>الصنف</th><th>لمن</th><th>طريقة الدفع</th><th>البيان</th><th>المبلغ</th></tr>
+  ${groups.map(g => `<tr class="grp"><td colspan="7">${esc(g.t)}</td></tr>${g.rows.map(e => `<tr><td>${++n}</td><td>${e.at ? fmtTime(e.at) : fmtD(e.date)}</td><td>${esc(e.cat)}</td><td>${esc(e.supplier || '')}</td><td>${esc(e.method || '')}</td><td class="l">${esc(e.note || '')}</td><td>${fmtN(e.amount)}</td></tr>`).join('')}<tr class="sub"><td colspan="6">المجموع</td><td>${fmtN(sum(g.rows, e => e.amount))}</td></tr>`).join('') || '<tr><td colspan="7">لا توجد مصروفات</td></tr>'}
+  <tr class="tot"><td colspan="6">الإجمالي</td><td>${fmtN(sum(all, e => e.amount))}</td></tr></table>
+  ${docSigs('المحاسب')}`;
+}
+function expensesSheet() {
+  const a = xlHead('سجل المصروفات – المكتب والمشاريع', 8); a.name = 'المصروفات'; a.widths = [5, 18, 26, 18, 20, 14, 30, 14];
+  a.rows.push([H('م'), H('التاريخ والوقت'), H('على'), H('الصنف'), H('لمن'), H('طريقة الدفع'), H('البيان'), H('المبلغ')]);
+  const all = allExpenses().slice().reverse(); all.forEach((e, i) => a.rows.push([C(i + 1), C(e.at ? fmtTime(e.at) : fmtD(e.date)), e.srcName, e.cat, e.supplier || '', e.method || '', e.note || '', M(e.amount)]));
+  a.rows.push([TT(''), TT(''), TT(''), TT(''), TT(''), TT(''), TT('الإجمالي'), TM(sum(all, e => e.amount))]);
+  return a;
+}
+function exportExpensesXLS() { download(XL.book([expensesSheet()]), `المصروفات - ${todayISO()}.xlsx`); toast('تم تنزيل ملف Excel ✓'); }
+function officeNet() {
+  const ct = S.projects.map(pTotals); const rec = sum(ct, t => t.received), pur = sum(ct, t => t.purchases), off = sum(S.office || [], e => e.amount);
+  return { rec, pur, off, net: r3(rec - pur - off), profit: r3(sum(ct, t => t.contract) - pur - off) };
+}
+
+/* ================= COST ESTIMATOR ================= */
+/* default ratios per m² of built-up area; prices are approximate — the user edits and saves his own */
+const EST_ITEMS = [
+  { k: 'steel', n: 'حديد التسليح', u: 'طن', r: .045, p: 260, q: 'كم كيلو حديد للمتر؟ (الفلل عادة 40–50 كغ/م²)' },
+  { k: 'concrete', n: 'خرسانة جاهزة', u: 'م³', r: .33, p: 27, ready: 1, q: 'كم م³ خرسانة للمتر؟ (عادة 0.30–0.38)' },
+  { k: 'cement', n: 'أسمنت', u: 'كيس', r: 1.1, p: 1.5, q: 'أكياس للطابوق واللياسة لكل م²' },
+  { k: 'sand', n: 'رمل', u: 'م³', r: .10, p: 8 },
+  { k: 'gravel', n: 'كنكري / حصى', u: 'م³', r: .03, p: 9 },
+  { k: 'block', n: 'طابوق', u: 'حبة', r: 30, p: .22, q: 'كم حبة طابوق لكل متر بناء؟ (عادة 28–34)' },
+  { k: 'plywood', n: 'خشب بليود', u: 'لوح', r: .06, p: 9 },
+  { k: 'timber', n: 'خشب مربع', u: 'حبة', r: .4, p: 2.2 },
+  { k: 'wire', n: 'سيم واير', u: 'كغ', r: .45, p: .6 },
+  { k: 'nails', n: 'مسامير', u: 'كغ', r: .15, p: .6 },
+  { k: 'mesh', n: 'شبك حواف', u: 'لفة', r: .02, p: 6 },
+  { k: 'conduit', n: 'أنابيب كهرباء', u: 'حبة', r: .6, p: .45 },
+  { k: 'labor', n: 'أجور العمال', u: 'م²', r: 1, p: 12, q: 'كم أجرة العمال لكل متر؟' },
+  { k: 'ceramic', n: 'سيراميك وبلاط', u: 'م²', r: 1.3, p: 5, owner: 1 },
+  { k: 'paint', n: 'أصباغ', u: 'م²', r: 1, p: 2, owner: 1 },
+  { k: 'elec', n: 'مواد كهربائية', u: 'م²', r: 1, p: 4, owner: 1 },
+  { k: 'sanit', n: 'مواد صحية', u: 'م²', r: 1, p: 4, owner: 1 },
+];
+const estPrice = it => (S.settings.estP || {})[it.k] ?? it.p;
+const estRatio = it => (S.settings.estR || {})[it.k] ?? it.r;
+function estCompute(inp) {
+  const A = num(inp.area), F = Math.max(1, parseInt(inp.floors) || 1), site = inp.mix === 'site';
+  const fF = 1 + .05 * (F - 1); // more floors → a bit more steel/concrete
+  const rows = [];
+  EST_ITEMS.forEach(it => {
+    if (it.owner && inp.ownerSupplies === 'yes') return;
+    if (it.ready && site) return;
+    let q = A * estRatio(it);
+    if (['steel', 'concrete'].includes(it.k)) q *= fF;
+    if (site) { const cv = A * estRatio(EST_ITEMS[1]) * fF; if (it.k === 'cement') q += cv * 7; if (it.k === 'sand') q += cv * .45; if (it.k === 'gravel') q += cv * .9; }
+    const ov = (inp.qty || {})[it.k]; if (ov !== undefined && ov !== '') q = num(ov);
+    const pr = (inp.price || {})[it.k] !== undefined && inp.price[it.k] !== '' ? num(inp.price[it.k]) : estPrice(it);
+    rows.push({ k: it.k, n: it.n, u: it.u, q: r3(it.u === 'حبة' || it.u === 'كيس' || it.u === 'لوح' || it.u === 'لفة' ? Math.ceil(r3(q) - 1e-9) : q), p: pr, q0: it.q });
+  });
+  const months = num(inp.months);
+  rows.push({ k: 'equip', n: 'إيجار معدات', u: 'شهر', q: months, p: (inp.price || {}).equip !== undefined && inp.price.equip !== '' ? num(inp.price.equip) : ((S.settings.estP || {}).equip ?? 250) });
+  rows.push({ k: 'transport', n: 'نقل ومواصلات', u: 'مقطوع', q: 1, p: num(inp.transport) });
+  rows.push({ k: 'other', n: 'مصاريف أخرى', u: 'مقطوع', q: 1, p: num(inp.other) });
+  rows.forEach(r => r.c = r3(r.q * r.p));
+  const direct = sum(rows, r => r.c), cont = r3(direct * num(inp.cont) / 100), cost = r3(direct + cont);
+  const sell = inp.sellMode === 'total' ? num(inp.total) : r3(A * num(inp.pricePerM));
+  const profit = r3(sell - cost), margin = sell ? profit / sell * 100 : 0;
+  const tm = num(inp.target) / 100; const sugTotal = tm < 1 ? r3(cost / (1 - tm)) : 0;
+  return { rows, direct, cont, cost, sell, profit, margin, costPerM: A ? r3(cost / A) : 0, sugTotal, sugPerM: A ? r3(sugTotal / A) : 0, A };
+}
+const ESTQ = [
+  ['name', 'لمن هذا التقدير؟ (اسم العميل أو المشروع)', 'text'],
+  ['area', 'كم المساحة البنائية الإجمالية بالمتر المربع؟', 'money'],
+  ['floors', 'كم عدد الطوابق؟', 'num'],
+  ['mix', 'كيف ستُصب الخرسانة؟', [['ready', 'خرسانة جاهزة'], ['site', 'خلط بالموقع']]],
+  ['ownerSupplies', 'هل المالك يوفر السيراميك والأصباغ والمواد الكهربائية والصحية؟', [['yes', 'نعم، على المالك'], ['no', 'لا، على الشركة']]],
+  ['months', 'كم مدة التنفيذ بالأشهر؟ (لحساب إيجار المعدات)', 'num'],
+  ['sellMode', 'كيف سعر العقد مع العميل؟', [['perm', 'بسعر المتر'], ['total', 'مبلغ مقطوع']]],
+  ['pricePerM', 'كم سعر المتر للعميل؟ (ر.ع)', 'money', i => i.sellMode !== 'total'],
+  ['total', 'كم قيمة العقد المقطوعة؟ (ر.ع)', 'money', i => i.sellMode === 'total'],
+  ['transport', 'كم تتوقع مصاريف النقل؟ (ر.ع)', 'money'],
+  ['other', 'مصاريف أخرى متوقعة؟ (ر.ع)', 'money'],
+  ['cont', 'كم نسبة الطوارئ والهدر؟ (%)', 'num'],
+  ['target', 'كم نسبة الربح التي تريدها؟ (%) – لحساب السعر المقترح', 'num'],
+];
+let EST = null;
+function newEst() { return { id: uid(), name: '', area: '', floors: '1', mix: 'ready', ownerSupplies: 'yes', months: '10', sellMode: 'perm', pricePerM: '', total: '', transport: '', other: '', cont: '5', target: '15', qty: {}, price: {} }; }
+SCREENS.estimator = ({ id }) => {
+  if (!EST || (id && EST.id !== id)) EST = id ? JSON.parse(JSON.stringify((S.estimates || []).find(e => e.id === id) || newEst())) : (EST || newEst());
+  const i = EST;
+  const qHtml = ESTQ.filter(q => !q[3] || q[3](i)).map(([k, q, t], n) => `<div class="glass" style="padding:12px;margin-bottom:8px"><div style="font-weight:800;font-size:14px;margin-bottom:8px"><span class="gold">${n + 1}.</span> ${esc(q)}</div>${Array.isArray(t) ? `<div class="chips" style="flex-wrap:wrap">${t.map(([v, l]) => `<div class="chip ${i[k] === v ? 'on' : ''}" onclick="EST['${k}']='${v}';render()">${esc(l)}</div>`).join('')}</div>` : `<input class="inp" data-ek="${k}" value="${esc(i[k])}" ${t === 'text' ? 'spellcheck="true"' : 'inputmode="decimal" data-money="1"'} oninput="EST['${k}']=this.value;estLive()">`}</div>`).join('');
+  return `${topBar('حاسبة تكلفة المشروع', 'أجب عن الأسئلة وتظهر التكلفة والربح فوراً', `<button class="ibtn" onclick="EST=newEst();render()" title="جديد">${I.plus}</button>`)}
+  ${(S.estimates || []).length ? `<div class="chips">${S.estimates.map(e => `<div class="chip ${e.id === i.id ? 'on' : ''}" onclick="EST=null;R.p={id:'${e.id}'};render()">${esc(e.name || 'تقدير')}</div>`).join('')}</div>` : ''}
+  <div class="sec-t">الأسئلة</div>${qHtml}
+  <div id="estRes">${estResultHtml()}</div>`;
+};
+function estResultHtml() {
+  const i = EST, c = estCompute(i); const ok = c.profit >= 0;
+  if (!c.A) return `<div class="glass empty">اكتب المساحة البنائية لتظهر النتائج</div>`;
+  return `<div class="sec-t">الكميات والتكلفة <span class="hint" style="margin-inline-start:auto">عدّل الكمية أو السعر من الجدول</span></div>
+  <div class="glass" style="padding:6px 10px">
+  <div class="erow eh"><span>البند</span><span>الكمية</span><span>سعر الوحدة</span><span>التكلفة</span></div>
+  ${c.rows.map(r => `<div class="erow"><span class="en">${esc(r.n)}<small>${esc(r.u)}</small></span><input class="inp" data-money="1" inputmode="decimal" value="${fmtN(r.q).replace(/,/g, '')}" onchange="EST.qty['${r.k}']=this.value;estLive(1)"><input class="inp" data-money="1" inputmode="decimal" value="${fmtN(r.p).replace(/,/g, '')}" onchange="EST.price['${r.k}']=this.value;estLive(1)"><b class="num">${fmtN(r.c)}</b></div>`).join('')}
+  <div class="erow es"><span>التكلفة المباشرة</span><span></span><span></span><b class="num">${fmtN(c.direct)}</b></div>
+  <div class="erow es"><span>الطوارئ والهدر ${fmtN(num(EST.cont))}%</span><span></span><span></span><b class="num">${fmtN(c.cont)}</b></div>
+  <div class="erow et"><span>التكلفة الكلية</span><span></span><span></span><b class="num">${fmtN(c.cost)}</b></div></div>
+  <div class="sec-t">النتيجة</div>
+  <div class="glass kpi"><div class="kr"><div><small>التكلفة الكلية</small><b class="num">${fmtN(c.cost)}</b></div><div><small>قيمة العقد</small><b class="num">${fmtN(c.sell)}</b></div><div><small>${ok ? 'صافي الربح' : 'الخسارة'}</small><b class="num ${ok ? 'ok' : 'bad'}">${fmtN(Math.abs(c.profit))}</b></div></div>
+  <div class="kr" style="margin-top:8px"><div><small>تكلفة المتر</small><b class="num">${fmtN(c.costPerM)}</b></div><div><small>نسبة ${ok ? 'الربح' : 'الخسارة'}</small><b class="${ok ? 'ok' : 'bad'}">${Math.abs(c.margin).toFixed(1)}%</b></div><div><small>سعر المتر المقترح (${fmtN(num(EST.target))}%)</small><b class="num gold">${fmtN(c.sugPerM)}</b></div></div></div>
+  <div class="alert ${ok ? (c.margin < num(EST.target) ? 'pre' : 'inprog') : 'main'}" style="margin-top:10px"><div class="sp small">${!c.sell ? 'اكتب سعر المتر أو قيمة العقد لمعرفة الربح.' : ok ? (c.margin < num(EST.target) ? `⚠ الربح ${c.margin.toFixed(1)}% أقل من النسبة التي تريدها (${fmtN(num(EST.target))}%). السعر المقترح للعقد: ${moneyT(c.sugTotal)} (${fmtN(c.sugPerM)} للمتر).` : `✓ المشروع رابح بنسبة ${c.margin.toFixed(1)}% – صافي الربح المتوقع ${moneyT(c.profit)}.`) : `✘ بهذا السعر المشروع خاسر بمبلغ ${moneyT(-c.profit)}. لتحقيق ربح ${fmtN(num(EST.target))}% يجب أن يكون العقد ${moneyT(c.sugTotal)} (${fmtN(c.sugPerM)} للمتر).`}</div></div>
+  <div class="hint" style="margin:8px 2px">الكميات محسوبة بنسب تقريبية لكل متر بناء، والأسعار تقديرية. عدّلها حسب أسعارك واضغط "حفظ كأسعاري" لتُستخدم في كل تقدير قادم.</div>
+  <div class="two" style="margin-top:6px"><button class="btn pri" onclick="saveEst()">${I.save} حفظ التقدير</button><button class="btn gold" onclick="estToProject()">${I.plus} إنشاء مشروع منه</button></div>
+  <div class="two" style="margin-top:8px"><button class="btn ghost sm" onclick="saveEstPrices()">حفظ كأسعاري الافتراضية</button><button class="btn ghost sm" onclick="printDocs([estDoc()],'تقدير تكلفة - '+(EST.name||''))">${I.pdf} PDF التقدير</button></div>`;
+}
+let _estT;
+function estLive(now) { clearTimeout(_estT); _estT = setTimeout(() => { const el = $('#estRes'); if (el) el.innerHTML = estResultHtml(); }, now ? 0 : 350); }
+async function saveEst() { S.estimates = S.estimates || []; const i = S.estimates.findIndex(e => e.id === EST.id); const c = estCompute(EST); const rec = { ...JSON.parse(JSON.stringify(EST)), cost: c.cost, at: Date.now() }; if (!rec.name) rec.name = `تقدير ${fmtN(c.A)} م²`; EST.name = rec.name; if (i >= 0) S.estimates[i] = rec; else S.estimates.push(rec); await save('estimates'); logAct(`حفظ تقدير تكلفة: ${rec.name} – ${moneyT(c.cost)}`); toast('تم حفظ التقدير ✓'); render(); }
+async function saveEstPrices() {
+  if (!(await confirmDlg('حفظ الأسعار', 'حفظ أسعار الوحدات الحالية كأسعارك الافتراضية لكل التقديرات القادمة؟'))) return;
+  const c = estCompute(EST); S.settings.estP = S.settings.estP || {}; c.rows.forEach(r => { if (!['transport', 'other'].includes(r.k)) S.settings.estP[r.k] = r.p; }); await save('settings'); toast('تم حفظ أسعارك ✓');
+}
+function estToProject() {
+  const c = estCompute(EST); if (!c.A) return toast('اكتب المساحة أولاً', true);
+  projectForm(null, { owner: EST.name || '', area: c.A, pricePerM: EST.sellMode === 'total' ? 0 : num(EST.pricePerM), total: c.sell, durVal: EST.months, estCost: c.cost });
+}
+function estDoc() {
+  const c = estCompute(EST); const ok = c.profit >= 0;
+  return `${docHeader('تقدير تكلفة مشروع')}
+  <div class="box" style="text-align:center;background:#fdecea;border-color:#e8b4ae;color:#8a1c14;font-weight:800">🔒 بيان داخلي للمكتب</div>
+  <div class="box grid2"><div><b>المشروع:</b> ${esc(EST.name || '—')}</div><div><b>المساحة:</b> ${fmtN(c.A)} م²</div><div><b>الطوابق:</b> ${esc(EST.floors)}</div><div><b>الخرسانة:</b> ${EST.mix === 'site' ? 'خلط بالموقع' : 'جاهزة'}</div><div><b>مواد التشطيب:</b> ${EST.ownerSupplies === 'yes' ? 'على المالك' : 'على الشركة'}</div><div><b>المدة:</b> ${esc(EST.months)} شهر</div></div>
+  <div class="sumr"><div class="h"><small>التكلفة الكلية</small><strong>${fmtN(c.cost)}</strong></div><div><small>قيمة العقد</small><strong>${fmtN(c.sell)}</strong></div><div><small>${ok ? 'صافي الربح' : 'الخسارة'}</small><strong style="color:${ok ? '#0b7a3e' : '#b3261e'}">${fmtN(Math.abs(c.profit))}</strong></div><div><small>النسبة</small><strong>${c.margin.toFixed(1)}%</strong></div></div>
+  <table><tr><th>البند</th><th>الوحدة</th><th>الكمية</th><th>سعر الوحدة</th><th>التكلفة</th></tr>${c.rows.map(r => `<tr><td class="l">${esc(r.n)}</td><td>${esc(r.u)}</td><td>${fmtN(r.q)}</td><td>${fmtN(r.p)}</td><td>${fmtN(r.c)}</td></tr>`).join('')}
+  <tr class="sub"><td colspan="4">التكلفة المباشرة</td><td>${fmtN(c.direct)}</td></tr><tr class="sub"><td colspan="4">الطوارئ والهدر ${fmtN(num(EST.cont))}%</td><td>${fmtN(c.cont)}</td></tr><tr class="tot"><td colspan="4">التكلفة الكلية</td><td>${fmtN(c.cost)}</td></tr></table>
+  <div style="break-inside:avoid;page-break-inside:avoid"><table><tr><td class="l">تكلفة المتر</td><td>${fmtN(c.costPerM)}</td><td class="l">سعر المتر المقترح لربح ${fmtN(num(EST.target))}%</td><td>${fmtN(c.sugPerM)}</td></tr></table>
+  ${docSigs('المحاسب')}</div>`;
 }
 
 </script>
