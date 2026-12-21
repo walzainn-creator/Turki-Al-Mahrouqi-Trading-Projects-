@@ -352,6 +352,8 @@ hr.s{border:0;border-top:1px solid var(--line);margin:14px 0}
 #print .stamp{width:90px;height:90px;border:2px dashed #b9a36a;border-radius:50%;margin:0 auto;display:grid;place-items:center;color:#b9a36a;font-size:11px}
 #print tr,#print .box,#print .sumr{page-break-inside:avoid}
 #print .stmt,#print .sigs{page-break-inside:avoid}
+#print .endblk{break-inside:avoid;page-break-inside:avoid;break-before:avoid}
+#print .doc{break-inside:auto}
 #print h5{page-break-after:avoid}
 #print .pf{margin-top:16px;border-top:2px solid #7b2e29;padding-top:5px;display:flex;justify-content:space-between;font-size:10px;color:#555}
 #print .net{font-size:15px;font-weight:900;color:#5a1d1a}
@@ -821,16 +823,30 @@ function docHeader(title, docNo) {
 }
 function docSigs(left = 'المحاسب') {
   const s = S.settings;
-  return `<div class="sigs"><div><div>${esc(left)}</div><div class="ln">التوقيع</div></div><div><div class="stamp">ختم الشركة</div></div><div><div>المدير العام</div>${s.manager ? `<div style="font-weight:800;margin-top:3px">${esc(s.manager)}</div>` : ''}<div class="ln">التوقيع</div></div></div>
-  <div class="pf"><span>${esc(s.company)} – ${esc(s.branch)}</span><span dir="ltr">${esc(s.phone)}</span><span>صدر بتاريخ ${fmtD(todayISO())}</span></div>`;
+  return `<div class="endblk"><div class="sigs"><div><div>${esc(left)}</div><div class="ln">التوقيع</div></div><div><div class="stamp">ختم الشركة</div></div><div><div>المدير العام</div>${s.manager ? `<div style="font-weight:800;margin-top:3px">${esc(s.manager)}</div>` : ''}<div class="ln">التوقيع</div></div></div>
+  <div class="pf"><span>${esc(s.company)} – ${esc(s.branch)}</span><span dir="ltr">${esc(s.phone)}</span><span>صدر بتاريخ ${fmtD(todayISO())}</span></div></div>`;
 }
 function fillStmt(t, vars) { return esc(t).replace(/\{(\w+)\}/g, (m, k) => `<b>${esc(vars[k] ?? '')}</b>`); }
-function printDocs(htmlDocs, fileTitle) {
+/* يضبط كل مستند ليخرج في صفحة واحدة إن أمكن، وإلا في صفحتين، دون أن يبقى الذيل وحده في صفحة ثانية */
+async function fitDocs(p) {
+  try { if (document.fonts && document.fonts.ready) await Promise.race([document.fonts.ready, new Promise(r => setTimeout(r, 1500))]); } catch (e) { }
+  const st = p.style.cssText;
+  p.style.cssText = 'display:block;position:absolute;left:0;top:0;visibility:hidden;width:188mm;pointer-events:none';
+  const PH = (271 * 96 / 25.4 - 10) * 0.95;            /* سعة الصفحة الفعلية (A4) بالبكسل مع هامش أمان للفواصل */
+  $$('.doc', p).forEach(d => {
+    d.style.zoom = '';
+    const h = d.offsetHeight, need = Math.ceil(h / PH), can = Math.max(1, Math.ceil(h * 0.8 / PH));
+    if (can < need) d.style.zoom = ((can * PH * 0.985) / h).toFixed(3);   /* نصغّره قليلاً ليتسع في عدد صفحات أقل (صفحة بدل صفحتين، أو صفحتين بدل ثلاث) */
+  });
+  p.style.cssText = st;
+}
+async function printDocs(htmlDocs, fileTitle) {
   let p = $('#print'); if (!p) { p = document.createElement('div'); p.id = 'print'; document.body.appendChild(p); }
   p.innerHTML = htmlDocs.map(h => `<div class="doc">${h}</div>`).join('');
   const old = document.title; document.title = safeName(fileTitle);
   toast('اختر "حفظ بتنسيق PDF" من نافذة الطباعة');
-  setTimeout(() => { window.print(); setTimeout(() => { document.title = old; }, 1500); }, 350);
+  await fitDocs(p);
+  setTimeout(() => { window.print(); setTimeout(() => { document.title = old; }, 1500); }, 250);
 }
 
 /* ================= Lock / PIN ================= */
