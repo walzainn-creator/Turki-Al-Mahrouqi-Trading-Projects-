@@ -326,6 +326,24 @@ hr.s{border:0;border-top:1px solid var(--line);margin:14px 0}
 #print tr.grp td{background:#f3e7c6!important;font-weight:900;color:#5a1d1a;text-align:right}
 #print tr.sub td{background:#f6efe0!important;font-weight:800}
 #print tr.tot td{background:#5a1d1a!important;color:#fff;font-weight:900;border-color:#5a1d1a}
+#print .one{font-size:11.5px;line-height:1.45}
+#print .one .hd{padding:7px 12px}
+#print .one .lg{width:46px;height:46px}
+#print .one .ttl{margin:8px 0 6px}
+#print .one .intro{border:1px solid #d9c9a3;border-radius:9px;background:#fbf8f0;padding:7px 12px;margin-bottom:8px;text-align:justify;font-size:11.5px}
+#print .one .intro b{color:#5a1d1a}
+#print .one h5{margin:8px 0 4px;font-size:12.5px}
+#print .one table{margin-bottom:5px;font-size:11px}
+#print .one th,#print .one td{padding:3px 4px}
+#print .one .sumr{margin-bottom:6px;gap:6px}
+#print .one .sumr div{padding:4px}
+#print .one .sumr strong{font-size:13.5px}
+#print .one .bye{text-align:center;font-family:'Amiri','Traditional Arabic',serif;font-size:14px;color:#5a1d1a;margin:6px 0 2px}
+#print .one .sigs{margin-top:4px;gap:10px;font-size:11px}
+#print .one .sigs .ln{margin-top:22px}
+#print .one .stamp{width:64px;height:64px;font-size:10px}
+#print .one .pf{margin-top:6px}
+#print .one .box{padding:5px 10px;margin-bottom:5px}
 #print .yes{color:#0b7a3e;font-weight:900}
 #print .no{color:#b3261e;font-weight:800}
 #print .stmt{border:1px solid #d9c9a3;border-radius:9px;padding:10px 12px;background:#fffdf7;margin-top:8px;font-size:12px;text-align:justify}
@@ -577,7 +595,7 @@ const UNIT_TP = { apt: 'الشقق', room: 'الغرف', shop: 'المحلات' 
 function defaultSettings() {
   return {
     company: 'مشاريع تركي المحروقي للتجارة', branch: 'فرع أدم', phone: '+968 92855592', cr: '', email: '', address: 'أدم – سلطنة عمان',
-    manager: '', greetName: '', pinHash: '', recovery: '',
+    manager: '', reportTo: 'خالد بن راشد المحروقي', greetName: '', pinHash: '', recovery: '',
     cats: DEF_CATS.slice(), expTypes: DEF_EXP_TYPES.slice(), docTypes: DEF_DOC_TYPES.slice(), wdocTypes: DEF_WDOC_TYPES.slice(),
     stmtC: 'تتقدم إدارة {company} – {branch} إلى السيد/ {owner} بخالص الشكر والتقدير على ثقته الكريمة، ونفيده بأن هذا البيان يوضح القيمة التعاقدية للمشروع والدفعات المستلمة حتى تاريخه والمبالغ المتبقية حسب مراحل الإنجاز المتفق عليها. نأمل مراجعة البيان، وفي حال وجود أي ملاحظة يرجى التواصل مع إدارة الشركة خلال سبعة أيام من تاريخه، وإلا اعتُبر البيان صحيحاً ومعتمداً.',
     stmtR: 'تتقدم إدارة {company} – {branch} إلى السيد/ {owner} مالك {building} ببيان تصفية الحساب لشهر {month}، والموضح فيه لكل شقة وغرفة ومحل: الإيجار والماء والكهرباء والإنترنت وبنود الصيانة إن وجدت، ومجموع كل وحدة وحالة الدفع، والمجموع الكلي والمتبقي. ونأمل مراجعته والتواصل معنا في حال وجود أي ملاحظة.',
@@ -946,6 +964,8 @@ SCREENS.reports = () => {
   const mk = monthKey();
   const row = (ic, t, sub, a) => `<div class="glass item" onclick="${a}"><div class="av">${ic}</div><div class="sp"><div class="t">${t}</div><div class="s">${sub}</div></div>${I.chev}</div>`;
   return `${topBar('مركز التقارير', 'كل الملفات في مكان واحد')}
+  <div class="sec-t">الملخص الشهري</div>
+  <div class="list">${row(I.pdf, 'الملخص الشهري PDF (صفحة واحدة)', 'اختر الشهر – مقاولات وعقارات ووثائق باختصار', 'monthlySheet()')}</div>
   <div class="sec-t">التقرير الشامل</div>
   <div class="list">${row(I.pdf, 'PDF شامل لكل المشاريع (داخلي)', 'ملخص عام + حسابات كل مشروع + كل بناية + الوثائق', 'exportAllPDF()')}${row(I.xls, 'Excel شامل لكل المشاريع', 'كل الأقسام مقسمة تحت عناوينها', 'exportAllXLS()')}</div>
   <div class="sec-t">المقاولات</div>
@@ -1982,6 +2002,49 @@ function exportAllXLS() {
   sh.push(...docsSheets());
   download(XL.book(sh), `التقرير الشامل - ${safeName(S.settings.company)} - ${todayISO()}.xlsx`); toast('تم تنزيل التقرير الشامل ✓');
 }
+
+/* ================= الملخص الشهري (صفحة واحدة) ================= */
+function monthlySheet() {
+  const cur = monthKey(); const opts = []; for (let i = 0; i < 18; i++) { const k = shiftMonth(cur, -i); opts.push([k, monthLabel(k) + (i === 0 ? ' (الحالي)' : '')]); }
+  openSheet(`<h3>${I.pdf.replace('<svg', '<svg width="24" height="24"')} الملخص الشهري</h3>
+  <div class="hint" style="margin-bottom:8px">صفحة واحدة مرتبة وموجزة للشهر الذي تختاره، جاهزة للطباعة أو الحفظ PDF.</div>
+  <div id="mso">${selectF('الشهر', 'mk', opts, cur)}${field('موجّه إلى السيد/', 'to', S.settings.reportTo || '', { ph: 'خالد بن راشد المحروقي' })}
+  ${toggleRow('المقاولات', 'c', true, 'المقبوض والمصروفات لكل مشروع')}${toggleRow('العقارات', 'r', true, 'حساب كل بناية للشهر')}${toggleRow('الوثائق', 'd', true, 'الوثائق التي تنتهي في الشهر')}
+  <button class="btn gold block" id="goM" style="margin-top:8px">${I.pdf} إنشاء PDF</button></div>`, sh => {
+    $('#goM', sh).onclick = async () => {
+      const o = formVals($('#mso', sh)); closeSheet();
+      if (o.to !== (S.settings.reportTo || '')) { S.settings.reportTo = o.to; await save('settings'); }
+      printDocs([monthlyDocHTML(o.mk, o)], `الملخص الشهري - ${monthLabel(o.mk)}`);
+    };
+  });
+}
+function monthlyDocHTML(mk, o = { c: true, r: true, d: true, to: '' }) {
+  const s = S.settings, to = clean(o.to) || s.reportTo || '';
+  const inM = d => (d || '').startsWith(mk);
+  const MAXR = 6;
+  /* المقاولات */
+  const pr = S.projects.map(p => ({ p, rec: sum(p.stages, st => sum((st.receipts || []).filter(x => inM(x.date)), x => x.amount)), pur: sum((p.purchases || []).filter(x => inM(x.date)), x => x.amount) })).filter(x => x.rec > 0 || x.pur > 0).sort((a, b) => b.rec - a.rec);
+  const cRec = sum(pr, x => x.rec), cPur = sum(pr, x => x.pur), active = S.projects.filter(p => p.status === 'run').length;
+  const shown = pr.slice(0, MAXR), rest = pr.slice(MAXR);
+  /* العقارات */
+  const bm = S.buildings.map(b => ({ b, m: bMonth(b, mk) })); const BT = { t: sum(bm, x => x.m.total), p: sum(bm, x => x.m.paid), l: sum(bm, x => x.m.left) };
+  /* الوثائق */
+  const dx = allDocs().filter(x => inM(x.d.expiry)).sort((a, b) => (a.d.expiry || '').localeCompare(b.d.expiry || ''));
+  const intro = `الحمد لله رب العالمين، والصلاة والسلام على نبينا محمد وآله وصحبه أجمعين. تتقدم إدارة <b>${esc(s.company)} – ${esc(s.branch)}</b> ${to ? `إلى السيد/ <b>${esc(to)}</b> – حفظه الله ورعاه – ` : ''}بملخص أعمال شهر <b>${monthLabel(mk)}</b>، وفيه خلاصة المقاولات والعقارات والوثائق في صفحة واحدة، سائلين المولى التوفيق والسداد.`;
+  let n = 0; const ORD = ['أولاً', 'ثانياً', 'ثالثاً'];
+  return `<div class="one">${docHeader('الملخص الشهري – ' + monthLabel(mk), nextDocNo('MS'))}
+  <div class="intro">${intro}</div>
+  ${o.c ? `<h5>أولاً: المقاولات</h5>
+  <div class="sumr"><div><small>مشاريع جارية</small><strong>${active}</strong></div><div><small>المقبوض هذا الشهر</small><strong>${fmtN(cRec)}</strong></div><div><small>المصروفات</small><strong>${fmtN(cPur)}</strong></div><div class="h"><small>الصافي (${CUR})</small><strong>${fmtN(r3(cRec - cPur))}</strong></div></div>
+  ${pr.length ? `<table><tr><th>م</th><th>صاحب المشروع</th><th>الموقع</th><th>المقبوض</th><th>المصروفات</th><th>الصافي</th></tr>${shown.map(x => `<tr><td>${++n}</td><td class="l">${esc(x.p.owner)}</td><td class="l">${esc(x.p.location)}</td><td>${fmtN(x.rec)}</td><td>${fmtN(x.pur)}</td><td>${fmtN(r3(x.rec - x.pur))}</td></tr>`).join('')}${rest.length ? `<tr><td>${++n}</td><td class="l" colspan="2">مشاريع أخرى (${rest.length})</td><td>${fmtN(sum(rest, x => x.rec))}</td><td>${fmtN(sum(rest, x => x.pur))}</td><td>${fmtN(r3(sum(rest, x => x.rec) - sum(rest, x => x.pur)))}</td></tr>` : ''}</table>` : '<div class="box" style="text-align:center;margin-bottom:6px">لا توجد حركة مقاولات في هذا الشهر</div>'}` : ''}
+  ${o.r ? `<h5>${ORD[o.c ? 1 : 0]}: العقارات</h5>
+  ${bm.length ? `<table><tr><th>البناية</th><th>المالك</th><th>إجمالي الحساب</th><th>المدفوع</th><th>المتبقي</th></tr>${bm.map(({ b, m }) => `<tr><td class="l">${esc(b.name)}</td><td class="l">${esc(b.owner)}</td><td>${fmtN(m.total)}</td><td>${fmtN(m.paid)}</td><td>${fmtN(m.left)}</td></tr>`).join('')}<tr class="tot"><td class="l" colspan="2">الإجمالي (${CUR})</td><td>${fmtN(BT.t)}</td><td>${fmtN(BT.p)}</td><td>${fmtN(BT.l)}</td></tr></table>` : '<div class="box" style="text-align:center;margin-bottom:6px">لا توجد عقارات مسجلة</div>'}` : ''}
+  ${o.d ? `<h5>${ORD[(o.c ? 1 : 0) + (o.r ? 1 : 0)]}: الوثائق الرسمية</h5>
+  ${dx.length ? `<table><tr><th>الوثيقة</th><th>صاحبها</th><th>تاريخ الانتهاء</th></tr>${dx.slice(0, 4).map(x => `<tr><td class="l">${esc(x.d.type)}</td><td class="l">${esc(x.owner)}</td><td>${fmtD(x.d.expiry)}</td></tr>`).join('')}${dx.length > 4 ? `<tr><td class="l" colspan="3">… و ${dx.length - 4} وثائق أخرى</td></tr>` : ''}</table>` : '<div class="box" style="text-align:center;margin-bottom:6px">لا توجد وثائق تنتهي في هذا الشهر ✓</div>'}` : ''}
+  <div class="bye">والله ولي التوفيق</div>
+  ${docSigs()}</div>`;
+}
+
 function exportAllPDF() {
   const s = S.settings, mk = monthKey();
   const ct = S.projects.map(pTotals); const T = { c: sum(ct, x => x.contract), r: sum(ct, x => x.received), b: sum(ct, x => x.purchases) };
