@@ -595,7 +595,7 @@ const UNIT_TP = { apt: 'الشقق', room: 'الغرف', shop: 'المحلات' 
 function defaultSettings() {
   return {
     company: 'مشاريع تركي المحروقي للتجارة', branch: 'فرع أدم', phone: '+968 92855592', cr: '', email: '', address: 'أدم – سلطنة عمان',
-    manager: '', reportTo: 'خالد بن راشد المحروقي', greetName: '', pinHash: '', recovery: '',
+    manager: '', reportTo: 'تركي المحروقي', greetName: '', pinHash: '', recovery: '',
     cats: DEF_CATS.slice(), expTypes: DEF_EXP_TYPES.slice(), docTypes: DEF_DOC_TYPES.slice(), wdocTypes: DEF_WDOC_TYPES.slice(),
     stmtC: 'تتقدم إدارة {company} – {branch} إلى السيد/ {owner} بخالص الشكر والتقدير على ثقته الكريمة، ونفيده بأن هذا البيان يوضح القيمة التعاقدية للمشروع والدفعات المستلمة حتى تاريخه والمبالغ المتبقية حسب مراحل الإنجاز المتفق عليها. نأمل مراجعة البيان، وفي حال وجود أي ملاحظة يرجى التواصل مع إدارة الشركة خلال سبعة أيام من تاريخه، وإلا اعتُبر البيان صحيحاً ومعتمداً.',
     stmtR: 'تتقدم إدارة {company} – {branch} إلى السيد/ {owner} مالك {building} ببيان تصفية الحساب لشهر {month}، والموضح فيه لكل شقة وغرفة ومحل: الإيجار والماء والكهرباء والإنترنت وبنود الصيانة إن وجدت، ومجموع كل وحدة وحالة الدفع، والمجموع الكلي والمتبقي. ونأمل مراجعته والتواصل معنا في حال وجود أي ملاحظة.',
@@ -2008,7 +2008,7 @@ function monthlySheet() {
   const cur = monthKey(); const opts = []; for (let i = 0; i < 18; i++) { const k = shiftMonth(cur, -i); opts.push([k, monthLabel(k) + (i === 0 ? ' (الحالي)' : '')]); }
   openSheet(`<h3>${I.pdf.replace('<svg', '<svg width="24" height="24"')} الملخص الشهري</h3>
   <div class="hint" style="margin-bottom:8px">صفحة واحدة مرتبة وموجزة للشهر الذي تختاره، جاهزة للطباعة أو الحفظ PDF.</div>
-  <div id="mso">${selectF('الشهر', 'mk', opts, cur)}${field('موجّه إلى السيد/', 'to', S.settings.reportTo || '', { ph: 'خالد بن راشد المحروقي' })}
+  <div id="mso">${selectF('الشهر', 'mk', opts, cur)}${field('موجّه إلى السيد/', 'to', S.settings.reportTo || '', { ph: 'تركي المحروقي' })}
   ${toggleRow('المقاولات', 'c', true, 'المقبوض والمصروفات لكل مشروع')}${toggleRow('العقارات', 'r', true, 'حساب كل بناية للشهر')}${toggleRow('الوثائق', 'd', true, 'الوثائق التي تنتهي في الشهر')}
   <button class="btn gold block" id="goM" style="margin-top:8px">${I.pdf} إنشاء PDF</button></div>`, sh => {
     $('#goM', sh).onclick = async () => {
