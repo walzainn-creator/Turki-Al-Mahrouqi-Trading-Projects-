@@ -418,6 +418,11 @@ hr.s{border:0;border-top:1px solid var(--line);margin:14px 0}
 .abanner .ai{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;background:rgba(239,83,80,.2);color:#ffb3b1;flex:none}
 .abanner .ai svg{width:22px;height:22px}
 
+.sugg{display:none;flex-wrap:wrap;gap:6px;margin-top:7px}
+.sugg.on{display:flex}
+.sugg .chip{padding:7px 12px;font-size:12.5px;background:rgba(212,175,55,.1);border-color:var(--line2);color:var(--gold2)}
+.inp.picked{border-color:var(--ok);background:rgba(63,191,127,.12)}
+
 </style>
 </head>
 <body>
@@ -628,9 +633,24 @@ function field(label, name, val = '', opts = {}) {
   const im = mode || (type === 'money' ? 'decimal' : type === 'tel' ? 'tel' : '');
   const t = type === 'money' ? 'text' : type;
   const v = type === 'money' ? (val ? fmtN(val).replace(/,/g, '') : '') : val;
-  return `<div class="field ${cls}"><label>${esc(label)} ${req ? '<b>*</b>' : ''}</label><input class="inp" name="${name}" type="${t}" value="${esc(v ?? '')}" placeholder="${esc(ph)}" ${im ? `inputmode="${im}"` : ''} ${list ? `list="${list}"` : ''} ${type === 'text' ? 'spellcheck="true" autocomplete="off"' : ''} ${type === 'money' ? 'data-money="1"' : ''}>${hint ? `<div class="hint">${hint}</div>` : ''}</div>`;
+  return `<div class="field ${cls}"><label>${esc(label)} ${req ? '<b>*</b>' : ''}</label><input class="inp" name="${name}" type="${t}" value="${esc(v ?? '')}" placeholder="${esc(ph)}" ${im ? `inputmode="${im}"` : ''} ${list ? `data-dl="${list}" autocomplete="off"` : ''} ${type === 'text' ? 'spellcheck="true" autocomplete="off"' : ''} ${type === 'money' ? 'data-money="1"' : ''}>${list ? '<div class="sugg"></div>' : ''}${hint ? `<div class="hint">${hint}</div>` : ''}</div>`;
 }
 function selectF(label, name, options, val) { return `<div class="field"><label>${esc(label)}</label><select class="inp" name="${name}">${options.map(o => { const [v, t] = Array.isArray(o) ? o : [o, o]; return `<option value="${esc(v)}" ${v === val ? 'selected' : ''}>${esc(t)}</option>`; }).join('')}</select></div>`; }
+/* suggestions as tappable chips (works on every phone, unlike the browser's own list) */
+function showSugg(inp) {
+  const box = inp.parentElement.querySelector('.sugg'); const dl = document.getElementById(inp.dataset.dl); if (!box || !dl) return;
+  const q = clean(inp.value).toLowerCase(); const all = [...dl.options].map(o => o.value);
+  const m = all.filter(v => v && v !== clean(inp.value) && (!q || v.toLowerCase().includes(q))).slice(0, 8);
+  box.innerHTML = m.map(v => `<button type="button" class="chip" data-sv="${esc(v)}">${esc(v)}</button>`).join(''); box.classList.toggle('on', m.length > 0);
+}
+document.addEventListener('focusin', e => { if (e.target.dataset && e.target.dataset.dl) showSugg(e.target); });
+document.addEventListener('input', e => { if (e.target.dataset && e.target.dataset.dl) showSugg(e.target); });
+document.addEventListener('focusout', e => { if (e.target.dataset && e.target.dataset.dl) { const box = e.target.parentElement.querySelector('.sugg'); setTimeout(() => box && box.classList.remove('on'), 250); } });
+document.addEventListener('pointerdown', e => {
+  const c = e.target.closest('.sugg [data-sv]'); if (!c) return; e.preventDefault();
+  const box = c.parentElement, inp = c.closest('.field').querySelector('input'); inp.value = c.dataset.sv; inp.dispatchEvent(new Event('input', { bubbles: true }));
+  inp.classList.add('picked'); setTimeout(() => inp.classList.remove('picked'), 700); box.classList.remove('on'); navigator.vibrate && navigator.vibrate(10);
+});
 function datalist(id, values) { const u = [...new Set(values.map(clean).filter(Boolean))].slice(0, 200); return `<datalist id="${id}">${u.map(v => `<option value="${esc(v)}">`).join('')}</datalist>`; }
 function formVals(root) { const o = {}; $$('[name]', root).forEach(el => { o[el.name] = el.type === 'checkbox' ? el.checked : el.dataset.money ? num(el.value) : (el.type === 'text' || el.tagName === 'TEXTAREA') ? clean(el.value) : el.value; }); return o; }
 function markErr(root, name, msg) { const el = $(`[name="${name}"]`, root); if (el) { el.classList.add('err'); el.focus(); setTimeout(() => el.classList.remove('err'), 2500); } toast(msg, true); return false; }
