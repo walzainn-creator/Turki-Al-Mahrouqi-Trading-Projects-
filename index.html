@@ -770,7 +770,7 @@ function safeName(s) { return String(s).replace(/[\\\/:*?"<>|#&']/g, ' ').replac
 function docHeader(title, docNo) {
   const s = S.settings; const d = new Date();
   return `<div class="bsm">بسم الله الرحمن الرحيم</div>
-  <div class="hd"><div class="row" style="gap:12px"><div class="lg">${LOGO}</div><div><div class="co">${esc(s.company)}</div><div class="br">${esc(s.branch)}</div><div class="en">Turki Al-Mahrouqi Trading Projects</div><div class="inf">${s.cr ? `س.ت: ${esc(s.cr)} &nbsp;|&nbsp; ` : ''}هاتف: <span dir="ltr">${esc(s.phone)}</span>${s.address ? ` &nbsp;|&nbsp; ${esc(s.address)}` : ''}</div></div></div>
+  <div class="hd"><div class="row" style="gap:12px"><div class="lg">${LOGO.replace(/lg1/g, "plg1").replace(/lg2/g, "plg2")}</div><div><div class="co">${esc(s.company)}</div><div class="br">${esc(s.branch)}</div><div class="en">Turki Al-Mahrouqi Trading Projects</div><div class="inf">${s.cr ? `س.ت: ${esc(s.cr)} &nbsp;|&nbsp; ` : ''}هاتف: <span dir="ltr">${esc(s.phone)}</span>${s.address ? ` &nbsp;|&nbsp; ${esc(s.address)}` : ''}</div></div></div>
   <div class="meta"><div><b>التاريخ:</b> ${fmtD(iso(d))}</div><div><b>الموافق:</b> ${esc(hijri(d))}</div>${docNo ? `<div><b>رقم المستند:</b> <span dir="ltr">${esc(docNo)}</span></div>` : ''}</div></div>
   <div class="ttl"><span>${esc(title)}</span></div>`;
 }
