@@ -468,6 +468,30 @@ hr.s{border:0;border-top:1px solid var(--line);margin:14px 0}
 .s.gold{color:var(--gold2)!important;font-weight:700}
 .cat .tiny{display:block;margin-top:2px}
 
+/* ===== trial countdown ===== */
+#trial{position:fixed;top:calc(6px + env(safe-area-inset-top));left:max(10px,calc(50% - 370px));z-index:85;width:54px;height:54px;border:0;padding:0;border-radius:50%;display:grid;place-items:center;cursor:pointer;color:#fff;--c:#f3dc8a;background:conic-gradient(var(--c) calc(var(--p,1)*360deg),rgba(255,255,255,.16) 0);box-shadow:0 4px 16px rgba(0,0,0,.6)}
+#trial .in{width:45px;height:45px;border-radius:50%;background:radial-gradient(circle at 50% 30%,#5a1d1a,#1d0d0d);display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1}
+#trial b{font-size:20px;font-weight:900;color:var(--c);font-variant-numeric:tabular-nums}
+#trial small{font-size:10px;font-weight:800;margin-top:2px}
+#trial svg{width:21px;height:21px}
+#trial.warn{--c:#f0b429}
+#trial.bad{--c:#ff7d79;animation:trp 1.6s ease-in-out infinite}
+#trial.end{--c:#25d366;--p:1;animation:none}
+#trial.end .in{background:#128c4a}
+@keyframes trp{50%{box-shadow:0 0 0 7px rgba(239,83,80,.28),0 4px 16px rgba(0,0,0,.6)}}
+body.trial .top{padding-top:calc(12px + env(safe-area-inset-top))}
+body.trial .top .bar{padding-left:58px}
+body.trial .sheet{max-height:calc(100vh - 68px - env(safe-area-inset-top))}
+@supports(height:100dvh){body.trial .sheet{max-height:calc(100dvh - 68px - env(safe-area-inset-top))}}
+body.trial .abanner{top:calc(68px + env(safe-area-inset-top));transform:translateY(-260%)}
+body.trial .abanner.on{transform:none}
+.btn.wa{background:linear-gradient(135deg,#25d366,#128c4a);color:#fff;font-size:16px;padding:15px;box-shadow:0 8px 22px rgba(37,211,102,.25)}
+.tcd{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0}
+.tcd div{padding:10px 4px;text-align:center;border-radius:14px;background:rgba(212,175,55,.1);border:1px solid var(--line2)}
+.tcd b{display:block;font-size:26px;font-weight:900;color:var(--gold2);line-height:1.2}
+.tcd small{color:var(--mut);font-size:12px}
+@media (prefers-reduced-motion:reduce){#trial{animation:none!important}}
+
 </style>
 </head>
 <body>
@@ -745,9 +769,10 @@ window.addEventListener('popstate', () => {
 const SCREENS = {};
 function render() {
   if (!unlocked) return;
-  const f = SCREENS[R.name] || SCREENS.hub; const app = $('#app');
+  const app = $('#app'), locked = trialLocked();
+  const f = locked && !['settings', 'snaps', 'trash'].includes(R.name) ? trialEndHtml : SCREENS[R.name] || SCREENS.hub;
   app.innerHTML = `<div class="${animNext ? 'fade' : ''}">${f(R.p)}</div>${footer()}`;
-  animNext = false; renderNav(); updateBadges();
+  animNext = false; renderNav(); updateBadges(); if (locked) $('#bnav').style.display = 'none';
 }
 function renderNav() {
   let n = $('#bnav'); if (!n) { n = document.createElement('nav'); n.id = 'bnav'; document.body.appendChild(n); }
@@ -1029,6 +1054,7 @@ SCREENS.reports = () => {
 SCREENS.settings = () => {
   const s = S.settings;
   return `${topBar('الإعدادات', 'بيانات الشركة والحماية والنسخ الاحتياطي')}
+  ${trialCard()}
   <div class="sec-t">بيانات الشركة (تظهر في المستندات)</div>
   <div class="glass" style="padding:14px" id="setf">
     ${field('اسم الشركة', 'company', s.company, { req: 1 })}
@@ -1095,6 +1121,7 @@ async function importJSON(inp) {
     const merge = (col, arr, key) => { S[col] = S[col] || []; (arr || []).forEach(x => { const i = S[col].findIndex(y => y.id === x.id); if (i < 0) { S[col].push(x); n[key]++; } else if ((x.updated || 0) > (S[col][i].updated || 0)) { S[col][i] = x; n[key]++; } }); };
     if (!(await confirmDlg('استيراد نسخة', `سيتم دمج النسخة مع البيانات الحالية.\nالسجلات الأحدث فقط تُحدَّث، ولا يُحذف شيء.`))) return;
     merge('projects', d.projects, 'p'); merge('buildings', d.buildings, 'b'); merge('registries', d.registries, 'r'); merge('office', d.office, 'p'); merge('estimates', d.estimates, 'p');
+    if (TRIAL_ON) { mergeTrial(d.settings && d.settings.trial); trialPersist(); trialBadge(); }
     await save(); toast(`تم الاستيراد: ${n.p} مشروع، ${n.b} بناية، ${n.r} سجل`); render();
   } catch (e) { toast('الملف غير صالح أو تالف', true); }
 }
@@ -1114,6 +1141,90 @@ async function restoreTrash(id) {
   S.trash = S.trash.filter(x => x.id !== id); await save(); toast('تم الاسترجاع ✓'); render();
 }
 
+/* ================= Trial period =================
+   النسخة الرسمية: غيّر TRIAL_ON إلى false وارفع الملف. يختفي العداد والقفل وتبقى كل بيانات العميل كما هي. */
+const TRIAL_ON = true;
+const TRIAL_DAYS = 10, DAY_MS = 86400000;
+const OWNER_WA = '96894705916';
+let trialWasLocked = false;
+function mergeTrial(o) {
+  if (!o || !(o.start > 0)) return; const t = S.settings.trial;
+  if (!t) { S.settings.trial = { start: o.start, ext: o.ext || 0, seen: o.seen || 0 }; return; }
+  t.start = Math.min(t.start, o.start); t.seen = Math.max(t.seen || 0, o.seen || 0);
+  if (o.ext) t.ext = t.ext ? Math.min(t.ext, o.ext) : o.ext;
+}
+function trialPersist() { try { localStorage.setItem('tm_trial', JSON.stringify(S.settings.trial)); } catch (e) { } }
+/* لا يرجع الوقت للخلف إذا غُيّر تاريخ الهاتف */
+function trialNow() { const t = S.settings.trial; return t.seen = Math.max(t.seen || 0, Date.now()); }
+async function trialInit() {
+  if (!TRIAL_ON) return;
+  try { mergeTrial(JSON.parse(localStorage.getItem('tm_trial') || 'null')); } catch (e) { }
+  if (!S.settings.trial) S.settings.trial = { start: Date.now(), ext: 0, seen: Date.now() };
+  trialNow(); trialPersist(); await save('settings');
+  document.body.classList.add('trial'); trialWasLocked = trialLocked(); trialBadge();
+  setInterval(trialTick, 15000);
+}
+function trialLeft() { const t = S.settings.trial; return Math.max(0, (t.ext || t.start) + TRIAL_DAYS * DAY_MS - trialNow()); }
+function trialLocked() { return TRIAL_ON && !!S.settings.trial && trialLeft() <= 0; }
+function arUnit(n, one, two, few, many) { return n === 1 ? one : n === 2 ? two : n >= 3 && n <= 10 ? few : many; }
+const dayW = n => arUnit(n, 'يوم', 'يومان', 'أيام', 'يوماً');
+function trialBadge() {
+  let b = $('#trial'); if (!b) { b = document.createElement('button'); b.id = 'trial'; b.type = 'button'; b.onclick = trialSheet; document.body.appendChild(b); }
+  const ms = trialLeft();
+  if (ms <= 0) { b.className = 'end'; b.innerHTML = `<span class="in">${I.wa}<small>تواصل</small></span>`; b.setAttribute('aria-label', 'انتهت التجربة – تواصل مع المالك'); return; }
+  let n, u;
+  if (ms > DAY_MS) { n = Math.ceil(ms / DAY_MS); u = dayW(n); }
+  else if (ms > 3600000) { n = Math.ceil(ms / 3600000); u = 'ساعة'; }
+  else { n = Math.ceil(ms / 60000); u = 'دقيقة'; }
+  b.className = ms <= DAY_MS ? 'bad' : ms <= 3 * DAY_MS ? 'warn' : '';
+  b.style.setProperty('--p', (ms / (TRIAL_DAYS * DAY_MS)).toFixed(3));
+  b.innerHTML = `<span class="in"><b>${n}</b><small>${u}</small></span>`; b.setAttribute('aria-label', `متبقٍ من التجربة ${n} ${u}`);
+}
+function trialTick() {
+  trialBadge(); trialPersist();
+  const l = trialLocked(); if (l === trialWasLocked) return;
+  if (l && (sheetClose || $('.dlg'))) return;   /* لا نقطع نموذجاً مفتوحاً؛ يُقفل بعد إغلاقه */
+  trialWasLocked = l; render();
+}
+function trialMsg() { return encodeURIComponent(trialLocked() ? 'السلام عليكم، انتهت الفترة التجريبية لتطبيق "مشاريع تركي المحروقي للتجارة – فرع أدم" وأرغب في استلام النسخة الرسمية.' : 'السلام عليكم، أستخدم النسخة التجريبية من تطبيق "مشاريع تركي المحروقي للتجارة – فرع أدم" وأرغب في استلام النسخة الرسمية.'); }
+function contactBtns() {
+  return `<a class="btn wa block" style="text-decoration:none" href="https://wa.me/${OWNER_WA}?text=${trialMsg()}" target="_blank" rel="noopener">${I.wa} تواصل مع المالك عبر واتساب</a>
+  <a class="btn ghost block" style="text-decoration:none;margin-top:8px" href="tel:+${OWNER_WA}">اتصال هاتفي <span class="num">+968 94705916</span></a>`;
+}
+function trialSheet() {
+  if (trialLocked()) { if (unlocked && R.name !== 'trialEnd') navRoot('hub'); else if (!unlocked) toast('انتهت الفترة التجريبية. ادخل بالرمز للتواصل مع المالك'); return; }
+  if (sheetClose) return toast('أغلق النافذة الحالية أولاً لعرض تفاصيل التجربة');
+  const m = Math.floor(trialLeft() / 60000), d = Math.floor(m / 1440), h = Math.floor(m % 1440 / 60);
+  openSheet(`<h3>النسخة التجريبية</h3><div class="mut">الوقت المتبقي ${S.settings.trial.ext ? 'من التجربة الأخيرة' : 'من التجربة'}</div>
+  <div class="tcd"><div><b>${d}</b><small>يوم</small></div><div><b>${h}</b><small>ساعة</small></div><div><b>${m % 60}</b><small>دقيقة</small></div></div>
+  <div class="hint" style="margin:0 2px 14px">لاستلام النسخة الرسمية تواصل مع مالك التطبيق. بياناتك تبقى كما هي.</div>${contactBtns()}`);
+}
+function trialEndHtml() {
+  const can = !S.settings.trial.ext;
+  return `<div class="lock" style="min-height:88vh"><div class="logo">${LOGO}</div><h2 style="margin:16px 0 6px;font-size:22px;text-align:center">انتهت الفترة التجريبية</h2>
+  <div class="mut center" style="max-width:320px">تواصل مع مالك التطبيق لاستلام النسخة الرسمية. كل بياناتك محفوظة على هاتفك وستجدها كما هي.</div>
+  <div class="glass card">${contactBtns()}</div>
+  <button class="btn ghost" style="margin-top:14px" onclick="go('settings')">${I.gear} الإعدادات</button>
+  <div class="hint center" style="max-width:300px;margin-top:10px">${can ? `تحتاج وقتاً إضافياً؟ من الإعدادات يمكنك إعادة تفعيل التجربة ${TRIAL_DAYS} أيام لمرة أخيرة.` : 'استُخدمت التجربة الأخيرة. يمكنك من الإعدادات حفظ نسخة احتياطية من بياناتك.'}</div></div>`;
+}
+function trialCard() {
+  if (!TRIAL_ON || !S.settings.trial) return '';
+  const l = trialLocked(), ext = S.settings.trial.ext, n = Math.ceil(trialLeft() / DAY_MS);
+  const st = l ? '<b class="bad">انتهت الفترة التجريبية</b>' : n === 1 ? '<b class="bad">آخر يوم في التجربة</b>' : `<b class="gold">متبقٍ ${n === 2 ? 'يومان' : `${n} ${dayW(n)}`}</b>`;
+  return `<div class="sec-t">النسخة التجريبية</div><div class="glass" style="padding:14px"><div style="margin-bottom:10px">${st}</div>
+  ${ext ? `<div class="hint" style="margin-bottom:12px">${l ? 'استُخدمت التجربة الأخيرة. لمتابعة العمل تواصل مع المالك لاستلام النسخة الرسمية.' : 'هذه هي التجربة الأخيرة، ولا يمكن تجديدها بعد انتهائها.'}</div>`
+      : `<button class="btn gold block" ${l ? 'onclick="trialExtend()"' : 'disabled style="opacity:.45"'}>إعادة تفعيل التجربة مرة أخيرة</button><div class="hint" style="margin:6px 2px 12px">${l ? `تبدأ ${TRIAL_DAYS} أيام جديدة من لحظة التفعيل، ولمرة واحدة فقط.` : `يعمل هذا الزر بعد انتهاء الأيام الحالية، ولمرة واحدة فقط.`}</div>`}
+  ${contactBtns()}</div>`;
+}
+async function trialExtend() {
+  if (!trialLocked() || S.settings.trial.ext) return;
+  if (!(await confirmDlg('إعادة تفعيل التجربة', `ستبدأ ${TRIAL_DAYS} أيام جديدة من الآن.\nهذه المرة الأخيرة ولا يمكن تكرارها.`, 'تفعيل الآن'))) return;
+  if (!trialLocked() || S.settings.trial.ext) return;
+  S.settings.trial.ext = trialNow(); trialPersist(); await save('settings'); logAct('أُعيد تفعيل التجربة مرة أخيرة');
+  trialWasLocked = false; trialBadge(); navRoot('hub'); toast(`تم التفعيل: ${TRIAL_DAYS} أيام جديدة ✓`);
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden && TRIAL_ON && S.settings.trial) trialTick(); });
+
 /* ================= Boot ================= */
 async function boot() {
   weekGlow();
@@ -1124,6 +1235,7 @@ async function boot() {
   if (!S.settings.seeded) { seedData(); await save(); }
   let mig = false; S.projects.forEach(p => { if (!p.code) { p.code = nextCode('P', 'pseq'); mig = true; } }); S.buildings.forEach(b => { if (!b.code) { b.code = nextCode('B', 'bseq'); mig = true; } }); if (mig) await save();
   if (!Array.isArray(S.log)) S.log = [];
+  await trialInit();
   try { history.replaceState({ base: 1 }, ''); } catch (e) { } trap();
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => { });
   dailySnapshot();
@@ -1837,7 +1949,7 @@ async function notify(title, body) {
   try { if (!('Notification' in window) || Notification.permission !== 'granted') return; const reg = navigator.serviceWorker && await navigator.serviceWorker.getRegistration(); if (reg) reg.showNotification(title, { body, icon: 'icon-192.png', badge: 'icon-192.png', vibrate: [400, 200, 400], tag: 'docs-alert', renotify: true, dir: 'rtl', lang: 'ar' }); else new Notification(title, { body }); } catch (e) { }
 }
 function checkAlarms(fromUnlock) {
-  if (!unlocked) return;
+  if (!unlocked || trialLocked()) return;
   const al = activeAlerts(); const today = todayISO();
   if (!al.length || S.settings.lastAlarmDay === today) return;
   S.settings.lastAlarmDay = today; save('settings');
