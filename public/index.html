@@ -594,7 +594,8 @@ function idb(store, mode, fn) {
 const COLS = ['settings', 'projects', 'buildings', 'registries', 'trash', 'log', 'office', 'estimates'];
 const S = { settings: {}, projects: [], buildings: [], registries: [], trash: [], log: [], office: [], estimates: [] };
 let saveQ = Promise.resolve();
-function save(...cols) {
+function save(...cols) { clSoon(); return save.raw(...cols); }
+save.raw = (...cols) => {
   if (!cols.length) cols = COLS;
   const snap = {}; cols.forEach(c => snap[c] = JSON.parse(JSON.stringify(S[c])));
   saveQ = saveQ.then(async () => {
@@ -603,7 +604,7 @@ function save(...cols) {
     try { localStorage.setItem('tm_mirror', JSON.stringify(S)); } catch (e) { /* quota: idb is primary */ }
   });
   return saveQ;
-}
+};
 async function loadAll() {
   let ok = false;
   try {
@@ -628,6 +629,153 @@ async function dailySnapshot() {
 }
 async function listSnapshots() { try { return ((await idb('snap', 'readonly', st => st.getAllKeys())) || []).sort().reverse(); } catch (e) { return []; } }
 async function getSnapshot(k) { return idb('snap', 'readonly', st => st.get(k)); }
+
+/* ================= Cloud sync ================= */
+const CL = { base: {}, since: 0, on: false, state: 'idle', busy: false, again: false, timer: 0, at: 0, fails: 0 };
+const REC_COLS = ['projects', 'buildings', 'registries', 'trash', 'office', 'estimates'];
+function h53(s) { let a = 0xdeadbeef, b = 0x41c6ce57; for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677); } a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909); b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909); return (b >>> 0).toString(36) + (a >>> 0).toString(36) + s.length.toString(36); }
+async function clApi(path, body) {
+  const c = new AbortController(); const t = setTimeout(() => c.abort(), 25000);
+  try {
+    const r = await fetch('/api/' + path, body === undefined ? { cache: 'no-store', signal: c.signal } : { method: 'POST', headers: { 'content-type': 'application/json', 'x-tm': '1' }, body: JSON.stringify(body), signal: c.signal });
+    const j = await r.json().catch(() => ({ error: 'server' })); if (!r.ok) { const e = new Error(j.error || 'server'); e.code = r.status; throw e; } return j;
+  } finally { clearTimeout(t); }
+}
+async function clKey(pass, salt) {
+  const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(pass.normalize('NFKC')), 'PBKDF2', false, ['deriveBits']);
+  const b = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', iterations: 400000, salt: new Uint8Array(salt.match(/../g).map(x => parseInt(x, 16))) }, k, 256);
+  return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
+}
+const clSalt = () => [...crypto.getRandomValues(new Uint8Array(16))].map(x => x.toString(16).padStart(2, '0')).join('');
+const clErr = e => ({ code: 'رمز التفعيل غير صحيح', used: 'رمز التفعيل استُخدم من قبل. اطلب رمزاً جديداً من المصمم', password: 'كلمة المرور غير صحيحة', wait: 'محاولات كثيرة. انتظر ربع ساعة ثم حاول', login: 'انتهى تسجيل الدخول. ادخل من جديد' }[e.message] || (e.code ? 'حدث خطأ في الخادم. حاول بعد قليل' : 'تأكد من اتصال الإنترنت وحاول مرة أخرى'));
+async function clLoad() { try { const m = _db && await idb('kv', 'readonly', st => st.get('cloud')); if (m) { CL.base = m.base || {}; CL.since = m.since || 0; CL.on = !!m.on; } } catch (e) { } }
+async function clStore() { if (_db) await idb('kv', 'readwrite', st => st.put({ base: CL.base, since: CL.since, on: CL.on }, 'cloud')); }
+function clSnap() {
+  const m = new Map(); m.set('settings', JSON.stringify(S.settings)); m.set('log', JSON.stringify(S.log || []));
+  REC_COLS.forEach(c => (S[c] || []).forEach(x => { if (x && x.id) m.set(`${c}:${x.id}`, JSON.stringify(x)); })); return m;
+}
+function clDirty() {
+  const now = clSnap(), out = [];
+  now.forEach((d, k) => { const b = CL.base[k]; if (!b || b.h !== h53(d)) out.push({ k, data: d, base: b ? b.rev : 0 }); });
+  const gone = Object.keys(CL.base).filter(k => !now.has(k));
+  /* حماية: إن فرغت بيانات الجهاز فجأة فلا نحذف شيئاً من السحابة، بل ننزّلها من جديد */
+  if (gone.length > 3 && !S.projects.length && !S.buildings.length && !S.registries.length) out.lostLocal = gone;
+  else gone.forEach(k => out.push({ k, data: null, base: CL.base[k].rev }));
+  return out;
+}
+function clApply(r) {   /* يعيد true إذا تغيّر شيء على الشاشة */
+  const cur = clSnap().get(r.k), b = CL.base[r.k];
+  if (b && cur !== undefined && b.h !== h53(cur) && !r.force) return false;   /* عُدّل هنا أثناء المزامنة: يُرسل في الدورة التالية */
+  const [c, id] = r.k.split(':');
+  if (r.data === null) { delete CL.base[r.k]; if (id) { const n = S[c].length; S[c] = S[c].filter(x => x.id !== id); return S[c].length !== n; } return false; }
+  CL.base[r.k] = { rev: r.rev, h: h53(r.data) }; if (cur === r.data) return false;
+  const v = JSON.parse(r.data);
+  if (!id) S[c] = v; else { S[c] = S[c] || []; const i = S[c].findIndex(x => x.id === id); if (i >= 0) S[c][i] = v; else S[c].push(v); if (c === 'trash') S.trash.sort((x, y) => y.at - x.at); }
+  return true;
+}
+const clIdle = () => !sheetClose && !$('.dlg') && !/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '');
+function clSoon(ms = 1200) { if (!CL.on) return; clearTimeout(CL.timer); CL.timer = setTimeout(() => clSync().catch(() => { }), ms); clPaint(); }
+async function clSync(first) {
+  if (!CL.on && !first) return; if (CL.busy) { CL.again = true; return; }
+  CL.busy = true; CL.state = 'sync'; clPaint(); let changed = false;
+  try {
+    await saveQ;
+    for (let n = 0; n < 200; n++) {
+      /* لا نستبدل سجلاً والمستخدم يعدّله في نافذة مفتوحة */
+      const all = first ? [] : clDirty(), send = []; let size = 0;
+      if (all.lostLocal) { all.lostLocal.forEach(k => delete CL.base[k]); CL.since = 0; }
+      for (const c of all) { const z = (c.data || '').length; if (send.length && (size + z > 350000 || send.length >= 100)) break; send.push(c); size += z; }
+      const r = await clApi('sync', { since: CL.since, changes: send });
+      r.applied.forEach(a => { const c = send.find(x => x.k === a.k); if (c.data === null) delete CL.base[a.k]; else CL.base[a.k] = { rev: a.rev, h: h53(c.data) }; });
+      const wait = !first && r.pull.length && !clIdle();
+      if (!wait) { r.pull.forEach(x => { if (clApply({ ...x, force: first || (r.lost.includes(x.k) && (clSnap().get(x.k) ?? null) === send.find(c => c.k === x.k).data) })) changed = true; }); CL.since = r.rev; }
+      if (r.lost.length && !wait) toast('عُدّل نفس السجل من جهاز آخر، واعتُمد التعديل الأحدث');
+      if (changed) await save.raw(); await clStore();
+      if (wait) { CL.again = true; break; }
+      if (!r.more && send.length === all.length) break;
+    }
+    CL.state = 'ok'; CL.at = Date.now(); CL.fails = 0;
+  } catch (e) {
+    CL.state = e.code === 401 ? 'auth' : e.code ? 'err' : 'off'; CL.fails++;
+    if (e.code && e.code !== 401) console.error('sync', e.message);
+    if (e.code === 401 && !first) { CL.on = false; await clStore(); clLogin(); }
+    if (first) throw e;
+  } finally {
+    CL.busy = false; clPaint();
+    if (changed && unlocked && clIdle()) render();
+    if (CL.again) { CL.again = false; clSoon(clIdle() ? 1000 : 6000); } else if (CL.on && CL.state !== 'ok') clSoon(Math.min(300000, 5000 * 2 ** CL.fails));
+  }
+}
+function clText() {
+  if (CL.state === 'sync') return ['جاري الحفظ في السحابة…', 'gold']; const q = clDirty(), n = q.length + (q.lostLocal ? 1 : 0);
+  if (CL.state === 'ok' && !n) return [`محفوظ في السحابة ✓ ${CL.at ? timeAgo(CL.at) : ''}`, 'ok'];
+  if (CL.state === 'err') return ['تعذر الحفظ في السحابة. ستتكرر المحاولة تلقائياً، وبياناتك محفوظة على الهاتف', 'bad'];
+  if (CL.state === 'off') return ['لا يوجد إنترنت. التعديلات محفوظة على الهاتف وستُرفع عند عودة الاتصال', 'warn'];
+  return ['تعديلات بانتظار الرفع إلى السحابة', 'warn'];
+}
+function clPaint() { $$('.clst').forEach(el => { const [t, c] = clText(); el.textContent = t; el.className = 'clst ' + c; }); }
+const clLine = () => { const [t, c] = clText(); return `<span class="clst ${c}">${esc(t)}</span>`; };
+const passF = (l, n, ac, h = '') => `<div class="field"><label>${l}</label><input class="inp" name="${n}" type="password" autocomplete="${ac}" dir="ltr">${h ? `<div class="hint">${h}</div>` : ''}</div>`;
+let clOnIn = null;
+/* شاشة تفعيل الحساب أو الدخول */
+async function clLogin() {
+  unlocked = false; closeSheet(); $$('.dlg').forEach(d => d.remove()); const nav = $('#bnav'); if (nav) nav.style.display = 'none'; const app = $('#app'); app.onclick = null;
+  const wrap = h => { app.innerHTML = `<div class="lock"><div class="logo">${LOGO}</div><h2 style="margin:14px 0 2px;font-size:18px;text-align:center">${esc(S.settings.company || 'مشاريع تركي المحروقي للتجارة')}</h2>${h}</div>`; };
+  wrap('<div class="mut" style="margin-top:18px">جاري الاتصال…</div>');
+  let st; try { st = await clApi('status'); } catch (e) { wrap(`<div class="center" style="margin:18px 0;max-width:300px">${clErr(e)}</div><button class="btn pri" id="clR">إعادة المحاولة</button>`); $('#clR').onclick = clLogin; return; }
+  const form = setup => {
+    wrap(`<form class="glass card" id="clf"><div style="font-weight:800;font-size:17px;margin-bottom:12px">${setup ? 'تفعيل النسخة الرسمية' : 'تسجيل الدخول'}</div>
+    ${setup ? `${field('رمز التفعيل', 'code', '', { hint: 'تستلمه من المصمم Wail Elzain' })}${passF('كلمة مرور جديدة', 'pass', 'new-password', '8 أحرف أو أكثر. احفظها، فبها تفتح حسابك من أي هاتف')}${passF('أعد كتابة كلمة المرور', 'pass2', 'new-password')}` : passF('كلمة المرور', 'pass', 'current-password')}
+    <button class="btn pri block" id="clGo">${setup ? 'تفعيل الحساب' : 'دخول'}</button></form>
+    <button class="btn ghost sm" style="margin-top:14px" id="clSw">${setup ? (st.ready ? 'رجوع لتسجيل الدخول' : '') : 'نسيت كلمة المرور؟ لدي رمز تفعيل جديد'}</button>`);
+    if (setup && !st.ready) $('#clSw').remove(); else $('#clSw').onclick = () => form(!setup);
+    $('#clf').onsubmit = async e => {
+      e.preventDefault(); const f = e.target, v = n => f.elements[n].value, go = $('#clGo'); if (go.disabled) return;
+      if (setup) { if (!clean(v('code'))) return markErr(f, 'code', 'اكتب رمز التفعيل'); if (v('pass').length < 8) return markErr(f, 'pass', 'كلمة المرور 8 أحرف أو أكثر'); if (v('pass') !== v('pass2')) return markErr(f, 'pass2', 'كلمتا المرور غير متطابقتين'); }
+      else if (!v('pass')) return markErr(f, 'pass', 'اكتب كلمة المرور');
+      go.disabled = true; go.textContent = 'لحظة…';
+      try {
+        if (setup) { const salt = clSalt(); await clApi('setup', { code: clean(v('code')), salt, key: await clKey(v('pass'), salt) }); }
+        else await clApi('login', { key: await clKey(v('pass'), st.salt) });
+        go.textContent = 'جاري تنزيل بياناتك…';
+        /* جهاز جديد: تنزيل كامل. جهاز سبق ربطه: مزامنة تحفظ تعديلاته */
+        if (!Object.keys(CL.base).length) { CL.since = 0; await clSync(true); }
+        CL.on = true; await clStore(); await clOnIn(); clSoon(300);
+      } catch (x) { go.disabled = false; go.textContent = setup ? 'تفعيل الحساب' : 'دخول'; toast(clErr(x), true); }
+    };
+  };
+  form(!st.ready);
+}
+async function clCheckPass(title) {
+  const p = await promptDlg(title, 'كلمة مرور الحساب (تحتاج إنترنت)', '', 'password'); if (!p) return null;
+  try { const st = await clApi('status'); const key = await clKey(p, st.salt); await clApi('password', { key, check: 1 }); return key; } catch (e) { toast(clErr(e), true); return null; }
+}
+function clPassSheet() {
+  openSheet(`<h3>تغيير كلمة المرور</h3><form id="cpf">${passF('كلمة المرور الحالية', 'old', 'current-password')}${passF('كلمة المرور الجديدة', 'pass', 'new-password', '8 أحرف أو أكثر')}${passF('أعد كتابتها', 'pass2', 'new-password')}<div class="hint" style="margin-bottom:12px">سيخرج الحساب من كل الأجهزة الأخرى.</div><button class="btn pri block" id="cpGo">${I.save} حفظ</button></form>`, sh => {
+    $('#cpf', sh).onsubmit = async e => {
+      e.preventDefault(); const f = e.target, v = n => f.elements[n].value, go = $('#cpGo', sh); if (go.disabled) return;
+      if (v('pass').length < 8) return markErr(f, 'pass', 'كلمة المرور 8 أحرف أو أكثر'); if (v('pass') !== v('pass2')) return markErr(f, 'pass2', 'كلمتا المرور غير متطابقتين');
+      go.disabled = true;
+      try { const st = await clApi('status'), newSalt = clSalt(); await clApi('password', { key: await clKey(v('old'), st.salt), newSalt, newKey: await clKey(v('pass'), newSalt) }); closeSheet(); toast('تم تغيير كلمة المرور ✓'); }
+      catch (x) { go.disabled = false; toast(clErr(x), true); }
+    };
+  });
+}
+async function clLogout() {
+  await clSync(); if (CL.state !== 'ok' || clDirty().length) return toast('توجد تعديلات لم تُرفع بعد. اتصل بالإنترنت ثم حاول', true);
+  if (!(await confirmDlg('تسجيل الخروج من هذا الهاتف', 'ستُمسح البيانات من هذا الهاتف فقط، وتبقى كاملة في السحابة وتعود عند الدخول.', 'تسجيل الخروج', true))) return;
+  if (clDirty().length) return toast('توجد تعديلات لم تُرفع بعد', true);
+  try { await clApi('logout', {}); } catch (e) { if (e.code !== 401) return toast(clErr(e), true); }
+  CL.on = false; clearTimeout(CL.timer); await saveQ; try { localStorage.removeItem('tm_mirror'); } catch (e) { }
+  await idb('kv', 'readwrite', st => st.clear()); await idb('snap', 'readwrite', st => st.clear()); location.reload();
+}
+function clCard() {
+  return `<div class="sec-t">الحساب والحفظ السحابي</div><div class="glass" style="padding:14px"><div style="margin-bottom:10px;font-weight:700">${clLine()}</div>
+  <div class="two"><button class="btn ghost" onclick="clSync()">مزامنة الآن</button><button class="btn ghost" onclick="clPassSheet()">كلمة المرور</button></div>
+  <button class="btn ghost block" style="margin-top:8px" onclick="clLogout()">تسجيل الخروج من هذا الهاتف</button></div>`;
+}
+window.addEventListener('online', () => clSoon(300));
+document.addEventListener('visibilitychange', () => { if (CL.on) document.hidden ? clSync().catch(() => { }) : clSoon(200); });
 
 /* ================= Defaults ================= */
 const DEF_STAGES = ['مقدم', 'بعد الانتهاء من صب القواعد والبيم', 'بعد الانتهاء من تركيب الطابوق وصبة الأعمدة', 'بعد الانتهاء من صبة السقف', 'بعد الانتهاء من البلستر الداخلي', 'بعد الانتهاء من البلستر الخارجي', 'بعد الانتهاء من تركيب السيراميك', 'بعد الانتهاء من تركيب النوافذ والأبواب', 'بعد الانتهاء من جميع الأعمال وتسليم المنزل كاملاً'];
@@ -946,23 +1094,17 @@ function setupProfile() {
   app.innerHTML = `<div class="lock"><div class="logo">${LOGO}</div><h2 style="margin:14px 0 4px;font-size:19px">هلا والله وغلا 👋</h2><div class="mut small">خطوة أخيرة قبل البدء</div>
   <div class="glass card" id="spf">
     ${field('اسمك كما تحب يظهر في الترحيب', 'greetName', S.settings.greetName || 'تركي')}
-    ${phoneField('رقم هاتفك (لاسترجاع الدخول إذا نُسي الرمز)', 'recovery', S.settings.recovery)}
     ${field('اسم المدير العام (يظهر في توقيع المستندات)', 'manager', S.settings.manager || '', { ph: 'اختياري' })}
     <button class="btn pri block" id="spGo">ابدأ ${I.chev}</button>
   </div></div>`;
   $('#spGo').onclick = async () => {
     const v = formVals($('#spf'));
-    if (toEnDigits(v.recovery).replace(/\D/g, '').length < 8) return markErr($('#spf'), 'recovery', 'اكتب رقم الهاتف كاملاً (8 أرقام)');
-    v.recovery = normPhone(v.recovery);
     Object.assign(S.settings, v); await save('settings'); unlocked = true; afterUnlock();
   };
 }
 async function forgotPin() {
-  if (!S.settings.recovery) return toast('لم يُسجّل رقم استرجاع. تواصل مع المصمم', true);
-  const v = await promptDlg('استرجاع الدخول', 'أدخل رقم الهاتف المسجل للاسترجاع (8 أرقام بدون +968)', '', 'tel');
-  if (v === null) return;
-  if (toEnDigits(v).replace(/\D/g, '').slice(-8) === toEnDigits(S.settings.recovery).replace(/\D/g, '').slice(-8)) { S.settings.pinHash = ''; await save('settings'); toast('تم التحقق، أنشئ رمزاً جديداً'); showLock('set'); }
-  else toast('الرقم غير صحيح', true);
+  if (!(await clCheckPass('استرجاع الدخول'))) return;
+  S.settings.pinHash = ''; await save('settings'); toast('تم التحقق، أنشئ رمزاً جديداً'); showLock('set');
 }
 function afterUnlock() {
   $('#app').onclick = null;
@@ -1024,7 +1166,7 @@ SCREENS.hub = () => {
   <div class="three"><button class="btn ghost sm" onclick="projectForm()">${I.plus} مشروع</button><button class="btn ghost sm" onclick="navRoot('rList')">${I.cash} الإيجارات</button><button class="btn ghost sm" onclick="navRoot('dList')">${I.doc} وثيقة</button></div>
   <div class="sec-t">آخر العمليات</div>
   <div class="glass" style="padding:4px 14px">${logs.length ? logs.map(l => `<div class="log"><span class="li"></span><div class="sp">${esc(l.text)}</div><span class="lt">${timeAgo(l.t)}</span></div>`).join('') : '<div class="small mut center" style="padding:14px">لا توجد عمليات بعد</div>'}</div>
-  <div class="hint center" style="margin-top:10px">${s.lastBackup ? `آخر نسخة احتياطية: ${fmtD(s.lastBackup)}` : '<span class="warn">لم تُحفظ نسخة احتياطية بعد – من الإعدادات أو التقارير</span>'}</div>`;
+  <div class="hint center" style="margin-top:10px">${clLine()}</div>`;
 };
 
 /* ================= Reports center ================= */
@@ -1054,7 +1196,7 @@ SCREENS.reports = () => {
 SCREENS.settings = () => {
   const s = S.settings;
   return `${topBar('الإعدادات', 'بيانات الشركة والحماية والنسخ الاحتياطي')}
-  ${trialCard()}
+  ${trialCard()}${clCard()}
   <div class="sec-t">بيانات الشركة (تظهر في المستندات)</div>
   <div class="glass" style="padding:14px" id="setf">
     ${field('اسم الشركة', 'company', s.company, { req: 1 })}
@@ -1079,7 +1221,6 @@ SCREENS.settings = () => {
   <div class="sec-t">الحماية والنسخ الاحتياطي</div>
   <div class="list">
     <div class="glass item" onclick="changePin()"><div class="av">${I.lock}</div><div class="sp"><div class="t">تغيير رمز الدخول</div><div class="s">الحساب خاص بصاحبه فقط</div></div>${I.chev}</div>
-    <div class="glass item" onclick="changeRecovery()"><div class="av">${I.user}</div><div class="sp"><div class="t">رقم الاسترجاع</div><div class="s">${s.recovery ? esc(s.recovery) : 'غير مسجل'}</div></div>${I.chev}</div>
     <div class="glass item" onclick="backupJSON()"><div class="av">${I.save}</div><div class="sp"><div class="t">حفظ نسخة احتياطية كاملة</div><div class="s">ملف واحد فيه كل البيانات – احفظه في مكان آمن</div></div>${I.chev}</div>
     <div class="glass item" onclick="$('#impf').click()"><div class="av">${I.doc}</div><div class="sp"><div class="t">استيراد نسخة احتياطية</div><div class="s">دمج آمن بدون حذف البيانات الحالية</div></div>${I.chev}</div>
     <div class="glass item" onclick="go('snaps')"><div class="av">${I.cal}</div><div class="sp"><div class="t">النسخ اليومية التلقائية</div><div class="s">آخر 10 أيام محفوظة داخل الجهاز</div></div>${I.chev}</div>
@@ -1101,11 +1242,6 @@ function editList(key, title) {
   });
 }
 async function changePin() { if (!(await confirmDlg('تغيير الرمز', 'سيتم طلب رمز جديد الآن'))) return; S.settings.pinHash = ''; await save('settings'); showLock('set'); }
-function changeRecovery() {
-  openSheet(`<h3>رقم الاسترجاع</h3><div id="rcf">${phoneField('رقم الهاتف', 'recovery', S.settings.recovery)}<button class="btn pri block" id="svRc">${I.save} حفظ</button></div>`, sh => {
-    $('#svRc', sh).onclick = () => { const v = $('[name=recovery]', sh).value; if (toEnDigits(v).replace(/\D/g, '').length < 8) return markErr(sh, 'recovery', 'اكتب الرقم كاملاً (8 أرقام)'); S.settings.recovery = normPhone(v); save('settings'); closeSheet(); toast('تم الحفظ ✓'); render(); };
-  });
-}
 function lockNow() { if (!S.settings.pinHash) return toast('لا يوجد رمز', true); showLock('unlock'); }
 function backupJSON() {
   const data = { app: 'turki-mahrouqi-adam', version: 1, exported: new Date().toISOString(), data: S };
@@ -1143,7 +1279,7 @@ async function restoreTrash(id) {
 
 /* ================= Trial period =================
    النسخة الرسمية: غيّر TRIAL_ON إلى false وارفع الملف. يختفي العداد والقفل وتبقى كل بيانات العميل كما هي. */
-const TRIAL_ON = true;
+const TRIAL_ON = false;
 const TRIAL_DAYS = 10, DAY_MS = 86400000;
 const OWNER_WA = '96894705916';
 let trialWasLocked = false;
@@ -1228,23 +1364,30 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && TR
 /* ================= Boot ================= */
 async function boot() {
   weekGlow();
-  const had = await loadAll();
+  await loadAll(); await clLoad();
   try { const n = (S.settings && S.settings.greetName) || ''; const el = $('#swName'); if (el) el.textContent = n ? `يا ${n}` : 'يا الغالي'; } catch (e) { }
-  S.settings = Object.assign(defaultSettings(), S.settings || {});
-  ['cats', 'officeCats', 'expTypes', 'docTypes', 'wdocTypes'].forEach(k => { if (!Array.isArray(S.settings[k]) || !S.settings[k].length) S.settings[k] = defaultSettings()[k]; });
-  if (!S.settings.seeded) { seedData(); await save(); }
-  let mig = false; S.projects.forEach(p => { if (!p.code) { p.code = nextCode('P', 'pseq'); mig = true; } }); S.buildings.forEach(b => { if (!b.code) { b.code = nextCode('B', 'bseq'); mig = true; } }); if (mig) await save();
-  if (!Array.isArray(S.log)) S.log = [];
-  await trialInit();
   try { history.replaceState({ base: 1 }, ''); } catch (e) { } trap();
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => { });
-  dailySnapshot();
+  clOnIn = async () => { await prepare(); showLock(S.settings.pinHash ? 'unlock' : 'set'); };
+  const start = Date.now(); if (CL.on) await prepare(); else fillDefaults();
   setTimeout(() => {
     $('#splash').classList.add('out'); setTimeout(() => $('#splash').remove(), 600);
-    showLock(S.settings.pinHash ? 'unlock' : 'set');
-  }, 2800);
+    if (CL.on) { showLock(S.settings.pinHash ? 'unlock' : 'set'); clSoon(100); } else clLogin();
+  }, Math.max(0, 2800 - (Date.now() - start)));
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => { });
   setInterval(() => unlocked && checkAlarms(false), 60000);
+  setInterval(() => { if (CL.on && !document.hidden) clSoon(0); }, 60000);
+}
+function fillDefaults() {
+  S.settings = Object.assign(defaultSettings(), S.settings || {});
+  ['cats', 'officeCats', 'expTypes', 'docTypes', 'wdocTypes'].forEach(k => { if (!Array.isArray(S.settings[k]) || !S.settings[k].length) S.settings[k] = defaultSettings()[k]; });
+  if (!Array.isArray(S.log)) S.log = [];
+}
+async function prepare() {
+  fillDefaults();
+  if (!S.settings.seeded) { seedData(); await save(); }
+  let mig = false; S.projects.forEach(p => { if (!p.code) { p.code = nextCode('P', 'pseq'); mig = true; } }); S.buildings.forEach(b => { if (!b.code) { b.code = nextCode('B', 'bseq'); mig = true; } }); if (mig) await save();
+  await trialInit(); dailySnapshot();
 }
 window.addEventListener('DOMContentLoaded', boot);
 

@@ -1,0 +1,11 @@
+{
+  // نسخة الاختبار. النسخة النهائية تُنشر باسم turki-projects وقاعدة بيانات مستقلة بعد موافقة العميل
+  "name": "turki-projects-staging",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-08-07",
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": { "enabled": true },
+  "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": ["/api/*"] },
+  "d1_databases": [{ "binding": "DB", "database_name": "turki-projects-staging", "database_id": "652d7977-d5b7-4ad0-9a37-8b157170b267" }]
+}

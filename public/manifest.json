@@ -2,7 +2,7 @@
   "name": "مشاريع تركي المحروقي للتجارة – Turki Al-Mahrouqi Trading Projects",
   "short_name": "مشاريع المحروقي",
   "description": "إدارة مشاريع المقاولات والعقارات والوثائق الرسمية – تصميم Wail Elzain",
-  "start_url": "./index.html",
+  "start_url": "./", "id": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
