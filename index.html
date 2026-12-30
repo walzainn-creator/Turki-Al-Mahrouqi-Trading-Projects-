@@ -1145,6 +1145,9 @@ async function restoreTrash(id) {
    النسخة الرسمية: غيّر TRIAL_ON إلى false وارفع الملف. يختفي العداد والقفل وتبقى كل بيانات العميل كما هي. */
 const TRIAL_ON = true;
 const TRIAL_DAYS = 10, DAY_MS = 86400000;
+/* نهاية التجربة لهذه النسخة: أول يوم 31 ديسمبر 2026 بتوقيت مسقط. البيانات لا تُمس. للتمديد غيّر التاريخ فقط. */
+const TRIAL_CUT = Date.parse('2026-12-31T00:00:00+04:00');
+const trialCut = () => trialNow() >= TRIAL_CUT;
 const OWNER_WA = '96894705916';
 let trialWasLocked = false;
 function mergeTrial(o) {
@@ -1161,10 +1164,10 @@ async function trialInit() {
   try { mergeTrial(JSON.parse(localStorage.getItem('tm_trial') || 'null')); } catch (e) { }
   if (!S.settings.trial) S.settings.trial = { start: Date.now(), ext: 0, seen: Date.now() };
   trialNow(); trialPersist(); await save('settings');
-  document.body.classList.add('trial'); trialWasLocked = trialLocked(); trialBadge();
+  document.body.classList.add('trial'); trialWasLocked = trialLocked(); trialBadge(); trialVeil();
   setInterval(trialTick, 15000);
 }
-function trialLeft() { const t = S.settings.trial; return Math.max(0, (t.ext || t.start) + TRIAL_DAYS * DAY_MS - trialNow()); }
+function trialLeft() { const t = S.settings.trial; return Math.max(0, Math.min((t.ext || t.start) + TRIAL_DAYS * DAY_MS, TRIAL_CUT) - trialNow()); }
 function trialLocked() { return TRIAL_ON && !!S.settings.trial && trialLeft() <= 0; }
 function arUnit(n, one, two, few, many) { return n === 1 ? one : n === 2 ? two : n >= 3 && n <= 10 ? few : many; }
 const dayW = n => arUnit(n, 'يوم', 'يومان', 'أيام', 'يوماً');
@@ -1181,10 +1184,23 @@ function trialBadge() {
   b.innerHTML = `<span class="in"><b>${n}</b><small>${u}</small></span>`; b.setAttribute('aria-label', `متبقٍ من التجربة ${n} ${u}`);
 }
 function trialTick() {
-  trialBadge(); trialPersist();
+  trialBadge(); trialPersist(); trialVeil();
   const l = trialLocked(); if (l === trialWasLocked) return;
   if (l && (sheetClose || $('.dlg'))) return;   /* لا نقطع نموذجاً مفتوحاً؛ يُقفل بعد إغلاقه */
   trialWasLocked = l; render();
+}
+/* اليوم: إنذار عند كل فتح. بعد الموعد: شاشة الشكر فوق شاشة الرمز، ومنها يدخل صاحب البيانات لحفظ نسخته */
+let trialVeilOff = '';
+function trialVeil() {
+  const k = trialLocked() ? 'end' : TRIAL_CUT - trialNow() <= DAY_MS ? 'warn' : '';
+  let v = $('#tveil'); if (!k || trialVeilOff === k || (k === 'end' && unlocked)) { if (v) v.remove(); return; }
+  if (v && v.dataset.k === k) return; if (v) v.remove();
+  v = document.createElement('div'); v.id = 'tveil'; v.dataset.k = k; v.setAttribute('role', 'dialog'); v.setAttribute('aria-modal', 'true');
+  v.style.cssText = 'position:fixed;inset:0;z-index:9990;overflow:auto;background:#0b0506f5;display:grid;place-items:center;padding:24px';
+  v.innerHTML = `<div style="width:100%;max-width:390px;text-align:center"><h2 style="font-size:26px;line-height:1.5;margin:0 0 12px;color:#f3dc8a">${k === 'end' ? 'شكرًا لتجربتك التطبيق' : 'تنبيه: اليوم آخر يوم في التجربة'}</h2>
+  <p style="font-size:17px;line-height:1.9;margin:0 0 20px;color:#fff">${k === 'end' ? 'نتمنى أن تكون استمتعت بالتجربة وأعجبك التطبيق. إذا أردت التطبيق، تواصل مع المالك لإعداد رابطك الخاص.' : 'يتوقف هذا الرابط الليلة عند الساعة 12. إذا أردت الاستمرار، تواصل مع المالك لإعداد رابطك الخاص. بياناتك تبقى محفوظة على هاتفك.'}</p>
+  ${contactBtns()}<button class="btn ghost block" style="margin-top:8px" id="tvx">${k === 'end' ? 'دخول لحفظ نسخة من بياناتي' : 'متابعة العمل'}</button></div>`;
+  document.body.appendChild(v); $('#tvx').onclick = () => { trialVeilOff = k; v.remove(); };
 }
 function trialMsg() { return encodeURIComponent(trialLocked() ? 'السلام عليكم، انتهت الفترة التجريبية لتطبيق "مشاريع تركي المحروقي للتجارة – فرع أدم" وأرغب في استلام النسخة الرسمية.' : 'السلام عليكم، أستخدم النسخة التجريبية من تطبيق "مشاريع تركي المحروقي للتجارة – فرع أدم" وأرغب في استلام النسخة الرسمية.'); }
 function contactBtns() {
@@ -1200,24 +1216,24 @@ function trialSheet() {
   <div class="hint" style="margin:0 2px 14px">لاستلام النسخة الرسمية تواصل مع مالك التطبيق. بياناتك تبقى كما هي.</div>${contactBtns()}`);
 }
 function trialEndHtml() {
-  const can = !S.settings.trial.ext;
+  const can = !S.settings.trial.ext && !trialCut();
   return `<div class="lock" style="min-height:88vh"><div class="logo">${LOGO}</div><h2 style="margin:16px 0 6px;font-size:22px;text-align:center">انتهت الفترة التجريبية</h2>
-  <div class="mut center" style="max-width:320px">تواصل مع مالك التطبيق لاستلام النسخة الرسمية. كل بياناتك محفوظة على هاتفك وستجدها كما هي.</div>
+  <div class="mut center" style="max-width:320px">نتمنى أن تكون استمتعت بالتجربة وأعجبك التطبيق. إذا أردت التطبيق، تواصل مع المالك لإعداد رابطك الخاص.<br>بياناتك محفوظة على هاتفك كما هي.</div>
   <div class="glass card">${contactBtns()}</div>
   <button class="btn ghost" style="margin-top:14px" onclick="go('settings')">${I.gear} الإعدادات</button>
-  <div class="hint center" style="max-width:300px;margin-top:10px">${can ? `تحتاج وقتاً إضافياً؟ من الإعدادات يمكنك إعادة تفعيل التجربة ${TRIAL_DAYS} أيام لمرة أخيرة.` : 'استُخدمت التجربة الأخيرة. يمكنك من الإعدادات حفظ نسخة احتياطية من بياناتك.'}</div></div>`;
+  <div class="hint center" style="max-width:300px;margin-top:10px">${can ? `تحتاج وقتاً إضافياً؟ من الإعدادات يمكنك إعادة تفعيل التجربة ${TRIAL_DAYS} أيام لمرة أخيرة.` : 'يمكنك من الإعدادات حفظ نسخة احتياطية من بياناتك.'}</div></div>`;
 }
 function trialCard() {
   if (!TRIAL_ON || !S.settings.trial) return '';
-  const l = trialLocked(), ext = S.settings.trial.ext, n = Math.ceil(trialLeft() / DAY_MS);
+  const l = trialLocked(), ext = S.settings.trial.ext || trialCut(), n = Math.ceil(trialLeft() / DAY_MS);
   const st = l ? '<b class="bad">انتهت الفترة التجريبية</b>' : n === 1 ? '<b class="bad">آخر يوم في التجربة</b>' : `<b class="gold">متبقٍ ${n === 2 ? 'يومان' : `${n} ${dayW(n)}`}</b>`;
   return `<div class="sec-t">النسخة التجريبية</div><div class="glass" style="padding:14px"><div style="margin-bottom:10px">${st}</div>
-  ${ext ? `<div class="hint" style="margin-bottom:12px">${l ? 'استُخدمت التجربة الأخيرة. لمتابعة العمل تواصل مع المالك لاستلام النسخة الرسمية.' : 'هذه هي التجربة الأخيرة، ولا يمكن تجديدها بعد انتهائها.'}</div>`
+  ${ext ? `<div class="hint" style="margin-bottom:12px">${l ? 'لمتابعة العمل تواصل مع المالك لاستلام النسخة الرسمية.' : 'هذه هي التجربة الأخيرة، ولا يمكن تجديدها بعد انتهائها.'}</div>`
       : `<button class="btn gold block" ${l ? 'onclick="trialExtend()"' : 'disabled style="opacity:.45"'}>إعادة تفعيل التجربة مرة أخيرة</button><div class="hint" style="margin:6px 2px 12px">${l ? `تبدأ ${TRIAL_DAYS} أيام جديدة من لحظة التفعيل، ولمرة واحدة فقط.` : `يعمل هذا الزر بعد انتهاء الأيام الحالية، ولمرة واحدة فقط.`}</div>`}
   ${contactBtns()}</div>`;
 }
 async function trialExtend() {
-  if (!trialLocked() || S.settings.trial.ext) return;
+  if (!trialLocked() || S.settings.trial.ext || trialCut()) return;
   if (!(await confirmDlg('إعادة تفعيل التجربة', `ستبدأ ${TRIAL_DAYS} أيام جديدة من الآن.\nهذه المرة الأخيرة ولا يمكن تكرارها.`, 'تفعيل الآن'))) return;
   if (!trialLocked() || S.settings.trial.ext) return;
   S.settings.trial.ext = trialNow(); trialPersist(); await save('settings'); logAct('أُعيد تفعيل التجربة مرة أخيرة');
